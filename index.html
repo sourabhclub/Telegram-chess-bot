@@ -75,6 +75,12 @@ const playerToken = (window.crypto && crypto.randomUUID)
   ? crypto.randomUUID()
   : "p-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
 
+let audioCtx=null;
+function playTone(freq,duration,type="sine",volume=0.08){try{audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();if(audioCtx.state==="suspended")audioCtx.resume();const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type=type;o.frequency.value=freq;g.gain.setValueAtTime(volume,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(0.001,audioCtx.currentTime+duration);o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+duration);}catch(e){}}
+function playMoveSound(kind){if(kind==="capture"){playTone(220,.12,"triangle",.10);setTimeout(()=>playTone(150,.10,"triangle",.07),70);}else playTone(520,.075,"triangle",.055);}
+function playCheckSound(){playTone(760,.12,"sine",.08);setTimeout(()=>playTone(620,.14,"sine",.06),100);}
+function playEndSound(result){if(result==="1-0"||result==="0-1"){playTone(523,.16);setTimeout(()=>playTone(659,.16),140);setTimeout(()=>playTone(784,.3),280);}else{playTone(440,.15);setTimeout(()=>playTone(440,.15),180);}}
+function detectAndPlayStateSound(oldFen,data){if(!oldFen||!data.fen||oldFen===data.fen)return;const oldGame=new Chess(oldFen),newGame=new Chess(data.fen);const oldPieces=oldGame.board(),newPieces=newGame.board();let capture=oldPieces.flat().filter(Boolean).length>newPieces.flat().filter(Boolean).length;if(data.game_over){playEndSound(data.result);}else if(newGame.in_check())playCheckSound();else playMoveSound(capture?"capture":"move");}
 function setStatus(message){ statusBox.textContent = message; }
 function pieceImage(piece){
   const img = document.createElement("img");
@@ -184,6 +190,7 @@ function connectServer(){
   socket.on("match_found",data=>{applyGameData(data);setStatus("Match found! You are "+data.color+".");socket.emit("join_game",{game_id:gameId});});
   socket.on("resume_game",data=>{applyGameData(data);setStatus("Reconnected to your existing game. "+(game.turn()===myColor?"Your turn.":"Opponent's turn."));});
   socket.on("game_state",data=>{
+    const oldFen=game.fen();detectAndPlayStateSound(oldFen,data);
     if(data.game_id)gameId=data.game_id;if(data.fen)game.load(data.fen);setClockData(data);
     selected=null;legalMoves=[];renderBoard();gameEnded=!!data.game_over||game.game_over();
     if(gameEnded)setStatus("Game over! Result: "+(data.result||gameResult()));
