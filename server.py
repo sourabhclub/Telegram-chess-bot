@@ -51,7 +51,7 @@ def clock_values(game, now=None):
     now = time.monotonic() if now is None else now
     white = game["white_time"]
     black = game["black_time"]
-    if not game["board"].is_game_over() and game.get("active_started") is not None:
+    if not game["board"].is_game_over() and not game.get("terminal_result") and game.get("active_started") is not None:
         elapsed = max(0.0, now - game["active_started"])
         if game["board"].turn == chess.WHITE:
             white = max(0.0, white - elapsed)
@@ -66,7 +66,7 @@ def clock_payload(game, now=None):
         "white_time": white,
         "black_time": black,
         "increment": game["increment"],
-        "clock_running": not game["board"].is_game_over(),
+        "clock_running": not game["board"].is_game_over() and not game.get("terminal_result"),
     }
 
 
@@ -76,8 +76,8 @@ def game_payload(game_id, game, token=None):
         "game_id": game_id,
         "fen": board.fen(),
         "turn": "white" if board.turn else "black",
-        "game_over": board.is_game_over(),
-        "result": board.result() if board.is_game_over() else None,
+        "game_over": board.is_game_over() or bool(game.get("terminal_result")),
+        "result": board.result() if board.is_game_over() else game.get("terminal_result"),
         **clock_payload(game),
     }
     if token:
@@ -90,16 +90,18 @@ def send_game_state(game_id, game):
 
 
 def finish_timeout(game_id, game, losing_color):
-    if game["board"].is_game_over():
+    if game["board"].is_game_over() or game.get("terminal_result"):
         return
     losing_side = chess.WHITE if losing_color == "white" else chess.BLACK
     winning_side = not losing_side
-    # On timeout, the opponent wins unless they cannot possibly checkmate.
+    # FIDE timeout rule: if the opponent cannot possibly checkmate, the result is draw.
     if game["board"].has_insufficient_material(winning_side):
-        game["board"].set_outcome(chess.Outcome(chess.Termination.INSUFFICIENT_MATERIAL, chess.COLORLESS))
+        game["terminal_result"] = "1/2-1/2"
     else:
-        game["board"].set_outcome(chess.Outcome(chess.Termination.TIMEOUT, winning_side))
+        game["terminal_result"] = "1-0" if winning_side else "0-1"
     game["active_started"] = None
+    game["white_time"] = max(0.0, game.get("white_time", 0)) if losing_color == "white" else game["white_time"]
+    game["black_time"] = max(0.0, game.get("black_time", 0)) if losing_color == "black" else game["black_time"]
     send_game_state(game_id, game)
 
 
@@ -109,7 +111,7 @@ def timer_worker():
         with state_lock:
             now = time.monotonic()
             for game_id, game in list(games.items()):
-                if game["board"].is_game_over() or game.get("active_started") is None:
+                if game["board"].is_game_over() or game.get("terminal_result") or game.get("active_started") is None:
                     continue
                 white, black = clock_values(game, now)
                 if white <= 0:
@@ -267,7 +269,7 @@ def make_move(data):
         board = game["board"]
         color_name = player_color(game, token)
         color = chess.WHITE if color_name == "white" else chess.BLACK
-        if board.is_game_over():
+        if board.is_game_over() or game.get("terminal_result"):
             emit("error_message", {"message": "This game is already over."})
             return
         now = time.monotonic()
@@ -313,3 +315,4 @@ threading.Thread(target=timer_worker, daemon=True).start()
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "5000"))
     socketio.run(app, host="0.0.0.0", port=port, allow_unsafe_werkzeug=True)
+            
