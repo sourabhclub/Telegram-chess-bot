@@ -75,12 +75,115 @@ const playerToken = (window.crypto && crypto.randomUUID)
   ? crypto.randomUUID()
   : "p-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
 
-let audioCtx=null;
-function playTone(freq,duration,type="sine",volume=0.08){try{audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();if(audioCtx.state==="suspended")audioCtx.resume();const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type=type;o.frequency.value=freq;g.gain.setValueAtTime(volume,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(0.001,audioCtx.currentTime+duration);o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+duration);}catch(e){}}
-function playMoveSound(kind){if(kind==="capture"){playTone(220,.12,"triangle",.10);setTimeout(()=>playTone(150,.10,"triangle",.07),70);}else playTone(520,.075,"triangle",.055);}
-function playCheckSound(){playTone(760,.12,"sine",.08);setTimeout(()=>playTone(620,.14,"sine",.06),100);}
-function playEndSound(result){if(result==="1-0"||result==="0-1"){playTone(523,.16);setTimeout(()=>playTone(659,.16),140);setTimeout(()=>playTone(784,.3),280);}else{playTone(440,.15);setTimeout(()=>playTone(440,.15),180);}}
-function detectAndPlayStateSound(oldFen,data){if(!oldFen||!data.fen||oldFen===data.fen)return;const oldGame=new Chess(oldFen),newGame=new Chess(data.fen);const oldPieces=oldGame.board(),newPieces=newGame.board();let capture=oldPieces.flat().filter(Boolean).length>newPieces.flat().filter(Boolean).length;if(data.game_over){playEndSound(data.result);}else if(newGame.in_check())playCheckSound();else playMoveSound(capture?"capture":"move");}
+ let audioCtx=null;
+
+function playTone(freq,duration,type="sine",volume=0.08){
+  try{
+    audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
+    if(audioCtx.state==="suspended")audioCtx.resume();
+    const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+    o.type=type;
+    o.frequency.value=freq;
+    g.gain.setValueAtTime(volume,audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001,audioCtx.currentTime+duration);
+    o.connect(g);
+    g.connect(audioCtx.destination);
+    o.start();
+    o.stop(audioCtx.currentTime+duration);
+  }catch(e){}
+}
+
+function playMoveSound(kind){
+  if(kind==="capture"){
+    playTone(180,.16,"triangle",.12);
+    setTimeout(()=>playTone(110,.12,"triangle",.08),70);
+  }else{
+    playTone(420,.07,"triangle",.045);
+  }
+}
+
+function playSlideSound(){
+  playTone(300,.09,"triangle",.035);
+}
+
+function playCastleSound(){
+  playTone(420,.07,"triangle",.05);
+  setTimeout(()=>playTone(360,.07,"triangle",.05),100);
+}
+
+function playCheckSound(){
+  playTone(180,.22,"triangle",.13);
+  setTimeout(()=>playTone(620,.28,"sine",.07),180);
+}
+
+function playEndSound(result){
+  if(result==="1-0"||result==="0-1"){
+    playTone(523,.16);
+    setTimeout(()=>playTone(659,.16),140);
+    setTimeout(()=>playTone(784,.3),280);
+  }else{
+    playTone(440,.15);
+    setTimeout(()=>playTone(440,.15),180);
+  }
+}
+
+function detectAndPlayStateSound(oldFen,data){
+  if(!oldFen||!data.fen||oldFen===data.fen)return;
+
+  const oldGame=new Chess(oldFen);
+  const newGame=new Chess(data.fen);
+  const oldPieces=oldGame.board();
+  const newPieces=newGame.board();
+
+  let capture=oldPieces.flat().filter(Boolean).length>
+              newPieces.flat().filter(Boolean).length;
+
+  if(data.game_over){
+    playEndSound(data.result);
+    return;
+  }
+
+  if(newGame.in_check()){
+    playCheckSound();
+    return;
+  }
+
+  if(capture){
+    playMoveSound("capture");
+    return;
+  }
+
+  const oldBoard=oldGame.board();
+  const newBoard=newGame.board();
+
+  let changedSquares=[];
+  for(let r=0;r<8;r++){
+    for(let c=0;c<8;c++){
+      if(JSON.stringify(oldBoard[r][c])!==JSON.stringify(newBoard[r][c])){
+        changedSquares.push({r,c,piece:oldBoard[r][c]});
+      }
+    }
+  }
+
+  let kingMoved=false;
+  let slidingMove=false;
+
+  for(const sq of changedSquares){
+    if(sq.piece){
+      if(sq.piece.type==="k")kingMoved=true;
+      if(["b","r","q"].includes(sq.piece.type))slidingMove=true;
+    }
+  }
+
+  if(kingMoved&&changedSquares.length>=4){
+    playCastleSound();
+  }else if(slidingMove){
+    playSlideSound();
+    setTimeout(()=>playMoveSound("move"),70);
+  }else{
+    playMoveSound("move");
+  }
+}
 function setStatus(message){ statusBox.textContent = message; }
 function pieceImage(piece){
   const img = document.createElement("img");
