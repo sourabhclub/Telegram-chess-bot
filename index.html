@@ -75,57 +75,106 @@ const playerToken = (window.crypto && crypto.randomUUID)
   ? crypto.randomUUID()
   : "p-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
 
- let audioCtx=null;
+const chessSounds = {
+  move: new Audio("https://sfxmint.com/dl/chess-06.mp3"),
+  capture: new Audio("https://sfxmint.com/dl/chess-02.mp3"),
+  slide: new Audio("https://sfxmint.com/dl/chess-07.mp3"),
+  weighted: new Audio("https://sfxmint.com/dl/chess-10.mp3")
+};
 
-function playTone(freq,duration,type="sine",volume=0.08){
-  try{
-    audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
-    if(audioCtx.state==="suspended")audioCtx.resume();
-    const o=audioCtx.createOscillator(),g=audioCtx.createGain();
-    o.type=type;
-    o.frequency.value=freq;
-    g.gain.setValueAtTime(volume,audioCtx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001,audioCtx.currentTime+duration);
+function playAudio(sound) {
+  const audio = chessSounds[sound];
+  if (!audio) return;
+
+  audio.currentTime = 0;
+  audio.volume = 0.8;
+  audio.play().catch(() => {});
+}
+
+function playMoveSound(kind) {
+  if (kind === "capture") {
+    playAudio("capture");
+  } else {
+    playAudio("move");
+  }
+}
+
+function playSlideSound() {
+  playAudio("slide");
+}
+
+function playCastleSound() {
+  playAudio("move");
+  setTimeout(() => playAudio("move"), 220);
+}
+
+let checkCtx;
+
+function playCheckSound() {
+  checkCtx = checkCtx || new (window.AudioContext || window.webkitAudioContext)();
+
+  if (checkCtx.state === "suspended") checkCtx.resume();
+
+  const t = checkCtx.currentTime;
+
+  function tone(freq, start, dur, vol, type = "sine") {
+    let o = checkCtx.createOscillator();
+    let g = checkCtx.createGain();
+    let f = checkCtx.createBiquadFilter();
+
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t + start);
+
+    f.type = "lowpass";
+    f.frequency.setValueAtTime(1400, t + start);
+
+    g.gain.setValueAtTime(0.0001, t + start);
+    g.gain.exponentialRampToValueAtTime(vol, t + start + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + start + dur);
+
+    o.connect(f);
+    f.connect(g);
+    g.connect(checkCtx.destination);
+
+    o.start(t + start);
+    o.stop(t + start + dur);
+  }
+
+  tone(520, 0, 0.22, 0.23, "triangle");
+  tone(390, 0.015, 0.28, 0.28, "sine");
+  tone(660, 0.19, 0.34, 0.18, "triangle");
+}
+
+let endCtx;
+
+function playEndSound(result) {
+  endCtx = endCtx || new (window.AudioContext || window.webkitAudioContext)();
+
+  if (endCtx.state === "suspended") endCtx.resume();
+
+  function endTone(freq, duration, volume = 0.08) {
+    const o = endCtx.createOscillator();
+    const g = endCtx.createGain();
+
+    o.frequency.value = freq;
+    g.gain.value = volume;
+
     o.connect(g);
-    g.connect(audioCtx.destination);
+    g.connect(endCtx.destination);
+
     o.start();
-    o.stop(audioCtx.currentTime+duration);
-  }catch(e){}
-}
-
-function playMoveSound(kind){
-  if(kind==="capture"){
-    playTone(180,.16,"triangle",.12);
-    setTimeout(()=>playTone(110,.12,"triangle",.08),70);
-  }else{
-    playTone(420,.07,"triangle",.045);
+    o.stop(endCtx.currentTime + duration);
   }
-}
 
-function playSlideSound(){
-  playTone(300,.09,"triangle",.035);
-}
-
-function playCastleSound(){
-  playTone(420,.07,"triangle",.05);
-  setTimeout(()=>playTone(360,.07,"triangle",.05),100);
-}
-
-function playCheckSound(){
-  playTone(180,.22,"triangle",.13);
-  setTimeout(()=>playTone(620,.28,"sine",.07),180);
-}
-
-function playEndSound(result){
-  if(result==="1-0"||result==="0-1"){
-    playTone(523,.16);
-    setTimeout(()=>playTone(659,.16),140);
-    setTimeout(()=>playTone(784,.3),280);
-  }else{
-    playTone(440,.15);
-    setTimeout(()=>playTone(440,.15),180);
+  if (result === "1-0" || result === "0-1") {
+    endTone(523, 0.16);
+    setTimeout(() => endTone(659, 0.16), 140);
+    setTimeout(() => endTone(784, 0.3), 280);
+  } else {
+    endTone(440, 0.15);
+    setTimeout(() => endTone(440, 0.15), 180);
   }
-}
+    }
 
 function detectAndPlayStateSound(oldFen,data){
   if(!oldFen||!data.fen||oldFen===data.fen)return;
