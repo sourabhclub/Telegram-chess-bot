@@ -12,6 +12,11 @@ body{margin:0;padding:16px 10px 30px;background:#101820;color:white;font-family:
 h1{color:#8de0b2;margin:4px 0;font-size:30px}
 .subtitle{color:#bdcbd5;margin:6px 0 16px}
 #status{background:#202d38;border:1px solid #354653;padding:13px 10px;border-radius:10px;margin:12px auto;max-width:440px;min-height:45px;font-size:14px;overflow-wrap:anywhere}
+#settings{max-width:440px;margin:10px auto;display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+select{background:#202d38;color:white;border:1px solid #536575;border-radius:8px;padding:11px 12px;font-size:15px}
+#clockRow{max-width:440px;margin:8px auto;display:flex;justify-content:space-between;gap:12px}
+.clock{background:#202d38;border:2px solid #354653;border-radius:10px;padding:10px 16px;font-size:25px;font-weight:bold;min-width:110px}
+.clock.active{border-color:#8de0b2;color:#8de0b2}
 #board{width:min(94vw,440px);height:min(94vw,440px);display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(8,minmax(0,1fr));margin:14px auto;border:3px solid #d5dce0;border-radius:2px;overflow:hidden;touch-action:manipulation}
 .square{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}
 .light{background:#eeeed2}.dark{background:#769656}
@@ -25,13 +30,22 @@ button:disabled{opacity:.5;cursor:default}.secondary{background:#354653;color:wh
 #details{max-width:440px;margin:10px auto;display:flex;justify-content:space-between;gap:8px;font-size:13px;color:#d0dbe2}
 .note{color:#9fb0bc;font-size:12px;line-height:1.5;max-width:440px;margin:12px auto}
 #promotionBox{display:none;margin:10px auto}#promotionBox button{padding:8px 13px;font-size:22px}
-@media(max-width:360px){h1{font-size:26px}button{padding:11px 12px;font-size:14px}}
+@media(max-width:360px){h1{font-size:26px}button{padding:11px 12px;font-size:14px}.clock{font-size:21px;padding:9px 12px}}
 </style>
 </head>
 <body>
 <h1>♟ Chess Arena</h1>
 <p class="subtitle">Online Multiplayer Chess</p>
 <div id="status">Connecting to chess server...</div>
+<div id="settings">
+  <select id="timeControl" aria-label="Time control">
+    <option>2+0</option><option>3+0</option><option>3+2</option><option selected>5+0</option><option>5+3</option><option>10+0</option><option>10+5</option><option>15+10</option><option>30+0</option>
+  </select>
+  <select id="playSide" aria-label="Play as">
+    <option value="random" selected>Random side</option><option value="white">Play White</option><option value="black">Play Black</option>
+  </select>
+</div>
+<div id="clockRow"><div id="blackClock" class="clock">--:--</div><div id="whiteClock" class="clock">--:--</div></div>
 <div id="details"><span id="colorInfo">Color: —</span><span id="turnInfo">Turn: White</span></div>
 <div id="board" aria-label="Chess board"></div>
 <div id="promotionBox"><p>Choose promotion:</p><button onclick="choosePromotion('q')">♕</button><button onclick="choosePromotion('r')">♖</button><button onclick="choosePromotion('b')">♗</button><button onclick="choosePromotion('n')">♘</button></div>
@@ -47,21 +61,16 @@ const findBtn = document.getElementById("findBtn");
 const colorInfo = document.getElementById("colorInfo");
 const turnInfo = document.getElementById("turnInfo");
 const promotionBox = document.getElementById("promotionBox");
+const whiteClockBox = document.getElementById("whiteClock");
+const blackClockBox = document.getElementById("blackClock");
+const timeControlBox = document.getElementById("timeControl");
+const playSideBox = document.getElementById("playSide");
 const game = new Chess();
-let socket = null;
-let connected = false;
-let registered = false;
-let gameId = null;
-let myColor = null;
-let selected = null;
-let legalMoves = [];
-let flipped = false;
-let pendingPromotion = null;
-let searching = false;
+let socket = null, connected = false, registered = false, gameId = null, myColor = null;
+let selected = null, legalMoves = [], flipped = false, pendingPromotion = null, searching = false;
+let whiteTime = null, blackTime = null, clockTurn = null, clockRunning = false, lastClockUpdate = Date.now();
+let gameEnded = false;
 
-// Create a fresh player identity whenever the site page is opened.
-// Socket reconnects within this same page keep this token, so an interrupted
-// game can be resumed. A full page reload/open gets a new token and starts fresh.
 const playerToken = (window.crypto && crypto.randomUUID)
   ? crypto.randomUUID()
   : "p-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
@@ -70,14 +79,10 @@ function setStatus(message){ statusBox.textContent = message; }
 function pieceImage(piece){
   const img = document.createElement("img");
   img.className = "piece-image";
-  const color = piece.color === "w" ? "w" : "b";
-  const type = piece.type.toUpperCase();
+  const color = piece.color === "w" ? "w" : "b", type = piece.type.toUpperCase();
   img.src = "https://lichess1.org/assets/piece/cburnett/" + color + type + ".svg";
   img.alt = (piece.color === "w" ? "White " : "Black ") + ({k:"king",q:"queen",r:"rook",b:"bishop",n:"knight",p:"pawn"}[piece.type]);
-  img.onerror = function(){
-    img.onerror = null;
-    img.src = "https://raw.githubusercontent.com/lichess-org/lila/master/public/piece/cburnett/" + color + type + ".svg";
-  };
+  img.onerror = function(){img.onerror=null;img.src="https://raw.githubusercontent.com/lichess-org/lila/master/public/piece/cburnett/" + color + type + ".svg";};
   return img;
 }
 function renderBoard(){
@@ -87,162 +92,123 @@ function renderBoard(){
   let kingSquare = null;
   if (game.in_check()) {
     const colorToMove = game.turn();
-    for (const f of "abcdefgh") {
-      for (let r = 1; r <= 8; r++) {
-        const p = game.get(f + r);
-        if (p && p.type === "k" && p.color === colorToMove) kingSquare = f + r;
-      }
-    }
+    for (const f of "abcdefgh") for (let r=1;r<=8;r++){const p=game.get(f+r);if(p&&p.type==="k"&&p.color===colorToMove)kingSquare=f+r;}
   }
-  for (const rank of ranks) {
-    for (const file of files) {
-      const square = file + rank;
-      const piece = game.get(square);
-      const el = document.createElement("div");
-      const fileIndex = file.charCodeAt(0) - 97;
-      el.className = "square " + ((fileIndex + rank) % 2 === 0 ? "light" : "dark");
-      el.dataset.square = square;
-      if (square === kingSquare) el.classList.add("in-check");
-      if (square === selected) el.classList.add("selected");
-      if (legalMoves.some(m => m.to === square)) {
-        el.classList.add("legal");
-        if (piece) el.classList.add("capture");
-      }
-      if (piece) el.appendChild(pieceImage(piece));
-      el.addEventListener("click", () => onSquareClick(square));
-      boardBox.appendChild(el);
-    }
+  for(const rank of ranks) for(const file of files){
+    const square=file+rank,piece=game.get(square),el=document.createElement("div");
+    const fileIndex=file.charCodeAt(0)-97;
+    el.className="square "+((fileIndex+rank)%2===0?"light":"dark");el.dataset.square=square;
+    if(square===kingSquare)el.classList.add("in-check");
+    if(square===selected)el.classList.add("selected");
+    if(legalMoves.some(m=>m.to===square)){el.classList.add("legal");if(piece)el.classList.add("capture");}
+    if(piece)el.appendChild(pieceImage(piece));
+    el.addEventListener("click",()=>onSquareClick(square));boardBox.appendChild(el);
   }
   updateDetails();
 }
 function updateDetails(){
-  colorInfo.textContent = "Color: " + (myColor === "w" ? "White" : myColor === "b" ? "Black" : "—");
-  turnInfo.textContent = "Turn: " + (game.turn() === "w" ? "White" : "Black");
+  colorInfo.textContent="Color: "+(myColor==="w"?"White":myColor==="b"?"Black":"—");
+  turnInfo.textContent="Turn: "+(game.turn()==="w"?"White":"Black");
 }
+function setClockData(data){
+  if(typeof data.white_time==="number")whiteTime=data.white_time;
+  if(typeof data.black_time==="number")blackTime=data.black_time;
+  clockRunning=!!data.clock_running;
+  clockTurn=data.turn || (data.fen ? (data.fen.split(" ")[1]==="w"?"white":"black") : null);
+  lastClockUpdate=Date.now();
+  updateClocks();
+}
+function estimatedClocks(){
+  let w=whiteTime,b=blackTime;
+  if(clockRunning&&clockTurn){const elapsed=(Date.now()-lastClockUpdate)/1000;if(clockTurn==="white")w=Math.max(0,w-elapsed);else b=Math.max(0,b-elapsed);}
+  return [w,b];
+}
+function fmtTime(value){
+  if(value===null||!Number.isFinite(value))return "--:--";
+  value=Math.max(0,value);const mins=Math.floor(value/60),secs=Math.floor(value%60);
+  return mins+":"+String(secs).padStart(2,"0");
+}
+function updateClocks(){
+  const [w,b]=estimatedClocks();
+  whiteClockBox.textContent=fmtTime(w);blackClockBox.textContent=fmtTime(b);
+  whiteClockBox.classList.toggle("active",clockRunning&&clockTurn==="white"&&!gameEnded);
+  blackClockBox.classList.toggle("active",clockRunning&&clockTurn==="black"&&!gameEnded);
+}
+setInterval(updateClocks,200);
 function applyGameData(data){
-  if (data.game_id) gameId = data.game_id;
-  if (data.color) myColor = data.color === "white" ? "w" : data.color === "black" ? "b" : data.color;
-  if (data.fen) game.load(data.fen);
-  selected = null; legalMoves = []; pendingPromotion = null;
-  promotionBox.style.display = "none";
-  searching = false;
-  findBtn.disabled = false;
-  findBtn.textContent = "Find Opponent";
+  if(data.game_id)gameId=data.game_id;
+  if(data.color)myColor=data.color==="white"?"w":data.color==="black"?"b":data.color;
+  if(data.fen)game.load(data.fen);
+  setClockData(data);
+  selected=null;legalMoves=[];pendingPromotion=null;promotionBox.style.display="none";
+  searching=false;findBtn.disabled=false;findBtn.textContent="Find Opponent";
+  gameEnded=!!data.game_over||game.game_over();
   renderBoard();
-  if (data.game_over || game.game_over()) setStatus("Game over! Result: " + (data.result || gameResult()));
-  else if (game.in_check()) setStatus(game.turn() === myColor ? "Check! Your king is under attack." : "Check! Opponent's king is under attack.");
-  else setStatus(game.turn() === myColor ? "Game restored. Your turn." : "Game restored. Opponent's turn.");
+  if(gameEnded)setStatus("Game over! Result: "+(data.result||gameResult()));
+  else if(game.in_check())setStatus(game.turn()===myColor?"Check! Your king is under attack.":"Check! Opponent's king is under attack.");
+  else setStatus(game.turn()===myColor?"Game restored. Your turn.":"Game restored. Opponent's turn.");
 }
 function onSquareClick(square){
-  if (!gameId || !myColor) { setStatus("Game not started. Find an opponent first."); return; }
-  if (game.game_over()) { setStatus("Game over. Find an opponent for a new game."); return; }
-  if (game.turn() !== myColor) { setStatus("It's the opponent's turn."); return; }
-  const piece = game.get(square);
-  if (selected && legalMoves.some(m => m.to === square)) {
-    const moves = legalMoves.filter(m => m.to === square);
-    if (moves.some(m => m.promotion)) {
-      pendingPromotion = {from:selected,to:square};
-      promotionBox.style.display = "block";
-      setStatus("Choose a promotion piece.");
-      return;
-    }
-    sendMove(selected, square);
-    return;
+  if(!gameId||!myColor){setStatus("Game not started. Find an opponent first.");return;}
+  if(gameEnded||game.game_over()){setStatus("Game over. Find an opponent for a new game.");return;}
+  if(game.turn()!==myColor){setStatus("It's the opponent's turn.");return;}
+  const piece=game.get(square);
+  if(selected&&legalMoves.some(m=>m.to===square)){
+    const moves=legalMoves.filter(m=>m.to===square);
+    if(moves.some(m=>m.promotion)){pendingPromotion={from:selected,to:square};promotionBox.style.display="block";setStatus("Choose a promotion piece.");return;}
+    sendMove(selected,square);return;
   }
-  if (piece && piece.color === myColor) {
-    selected = square;
-    legalMoves = game.moves({square:square, verbose:true});
-    renderBoard();
-    setStatus("Selected " + square + ". Choose a highlighted square.");
-    return;
-  }
-  selected = null; legalMoves = []; renderBoard(); setStatus("Select one of your own pieces.");
+  if(piece&&piece.color===myColor){selected=square;legalMoves=game.moves({square:square,verbose:true});renderBoard();setStatus("Selected "+square+". Choose a highlighted square.");return;}
+  selected=null;legalMoves=[];renderBoard();setStatus("Select one of your own pieces.");
 }
 function choosePromotion(type){
-  if (!pendingPromotion) return;
-  const move = pendingPromotion;
-  pendingPromotion = null;
-  promotionBox.style.display = "none";
-  sendMove(move.from, move.to, type);
+  if(!pendingPromotion)return;const move=pendingPromotion;pendingPromotion=null;promotionBox.style.display="none";sendMove(move.from,move.to,type);
 }
 function sendMove(from,to,promotion){
-  if (!socket || !connected || !registered || !gameId) { setStatus("Connection lost. Tap Reconnect, then try again."); return; }
-  const legal = game.moves({square:from, verbose:true}).some(m => m.from === from && m.to === to && (!m.promotion || m.promotion === promotion));
-  if (!legal) { setStatus("That move is not legal."); return; }
-  socket.emit("make_move", {game_id:gameId, move:from + to + (promotion || "")});
-  selected = null; legalMoves = []; renderBoard(); setStatus("Move sent. Waiting for game update...");
+  if(!socket||!connected||!registered||!gameId){setStatus("Connection lost. Tap Reconnect, then try again.");return;}
+  const legal=game.moves({square:from,verbose:true}).some(m=>m.from===from&&m.to===to&&(!m.promotion||m.promotion===promotion));
+  if(!legal){setStatus("That move is not legal.");return;}
+  socket.emit("make_move",{game_id:gameId,move:from+to+(promotion||"")});
+  selected=null;legalMoves=[];renderBoard();setStatus("Move sent. Waiting for game update...");
 }
 function connectServer(){
-  if (socket) { if (connected && registered) setStatus(gameId ? "Connected to your game." : "Connected! Tap Find Opponent."); return; }
-  if (typeof io !== "function") { setStatus("Socket.IO library failed to load. Refresh the page."); return; }
+  if(socket){if(connected&&registered)setStatus(gameId?"Connected to your game.":"Connected! Tap Find Opponent.");return;}
+  if(typeof io!=="function"){setStatus("Socket.IO library failed to load. Refresh the page.");return;}
   setStatus("Connecting to chess server...");
-  socket = io(SERVER_URL, {transports:["websocket","polling"], reconnection:true, reconnectionAttempts:Infinity, timeout:20000});
-  socket.on("connect", () => {
-    connected = true; registered = false; findBtn.disabled = true;
-    setStatus("Connected. Restoring your session...");
-    socket.emit("register_player", {player_token:playerToken});
+  socket=io(SERVER_URL,{transports:["websocket","polling"],reconnection:true,reconnectionAttempts:Infinity,timeout:20000});
+  socket.on("connect",()=>{connected=true;registered=false;findBtn.disabled=true;setStatus("Connected. Restoring your session...");socket.emit("register_player",{player_token:playerToken});});
+  socket.on("session_ready",()=>{registered=true;findBtn.disabled=false;if(!gameId)setStatus("Connected! Tap Find Opponent.");});
+  socket.on("disconnect",()=>{connected=false;registered=false;findBtn.disabled=true;setStatus("Connection dropped. Reconnecting; your game is being kept on the server...");});
+  socket.on("connect_error",()=>{connected=false;registered=false;findBtn.disabled=true;setStatus("Cannot connect yet. Server may be waking up; retrying...");});
+  socket.on("waiting",()=>{searching=true;findBtn.disabled=false;findBtn.textContent="Searching...";setStatus("Waiting for an opponent...");});
+  socket.on("match_found",data=>{applyGameData(data);setStatus("Match found! You are "+data.color+".");socket.emit("join_game",{game_id:gameId});});
+  socket.on("resume_game",data=>{applyGameData(data);setStatus("Reconnected to your existing game. "+(game.turn()===myColor?"Your turn.":"Opponent's turn."));});
+  socket.on("game_state",data=>{
+    if(data.game_id)gameId=data.game_id;if(data.fen)game.load(data.fen);setClockData(data);
+    selected=null;legalMoves=[];renderBoard();gameEnded=!!data.game_over||game.game_over();
+    if(gameEnded)setStatus("Game over! Result: "+(data.result||gameResult()));
+    else if(game.in_check())setStatus(game.turn()===myColor?"Check! Your king is under attack.":"Check! Opponent's king is under attack.");
+    else setStatus(game.turn()===myColor?"Your turn.":"Opponent's turn.");
   });
-  socket.on("session_ready", () => {
-    registered = true; findBtn.disabled = false;
-    if (!gameId) setStatus("Connected! Tap Find Opponent.");
-  });
-  socket.on("disconnect", () => {
-    connected = false; registered = false; findBtn.disabled = true;
-    setStatus("Connection dropped. Reconnecting; your game is being kept on the server...");
-  });
-  socket.on("connect_error", () => {
-    connected = false; registered = false; findBtn.disabled = true;
-    setStatus("Cannot connect yet. Server may be waking up; retrying...");
-  });
-  socket.on("waiting", () => {
-    searching = true; findBtn.disabled = false; findBtn.textContent = "Searching...";
-    setStatus("Waiting for an opponent...");
-  });
-  socket.on("match_found", data => {
-    applyGameData(data);
-    setStatus("Match found! You are " + data.color + ".");
-    socket.emit("join_game", {game_id:gameId});
-  });
-  socket.on("resume_game", data => {
-    applyGameData(data);
-    setStatus("Reconnected to your existing game. " + (game.turn() === myColor ? "Your turn." : "Opponent's turn."));
-  });
-  socket.on("game_state", data => {
-    if (data.game_id) gameId = data.game_id;
-    if (data.fen) game.load(data.fen);
-    selected = null; legalMoves = []; renderBoard();
-    if (data.game_over || game.game_over()) setStatus("Game over! Result: " + (data.result || gameResult()));
-    else if (game.in_check()) setStatus(game.turn() === myColor ? "Check! Your king is under attack." : "Check! Opponent's king is under attack.");
-    else setStatus(game.turn() === myColor ? "Your turn." : "Opponent's turn.");
-  });
-  socket.on("error_message", data => { setStatus((data && data.message) || "An error occurred."); });
+  socket.on("error_message",data=>{setStatus((data&&data.message)||"An error occurred.");searching=false;findBtn.textContent="Find Opponent";});
 }
-function gameResult(){
-  if (game.in_checkmate()) return game.turn() === "w" ? "0-1" : "1-0";
-  if (game.in_draw()) return "½-½";
-  return "Game finished";
-}
+function gameResult(){if(game.in_checkmate())return game.turn()==="w"?"0-1":"1-0";if(game.in_draw())return"½-½";return"Game finished";}
 function findMatch(){
-  if (!socket || !connected) { connectServer(); setStatus("Connecting to server. Please wait, then tap Find Opponent."); return; }
-  if (!registered) { setStatus("Restoring your session. Please wait a moment."); return; }
-  if (searching) { setStatus("Already searching for an opponent..."); return; }
-  if (gameId) { setStatus("You are already in a game. Use Reconnect only if the board is out of sync."); return; }
-  game.reset(); myColor = null; selected = null; legalMoves = []; pendingPromotion = null;
-  promotionBox.style.display = "none"; renderBoard();
-  searching = true; findBtn.textContent = "Searching..."; setStatus("Searching for an opponent...");
-  socket.emit("find_match");
+  if(!socket||!connected){connectServer();setStatus("Connecting to server. Please wait, then tap Find Opponent.");return;}
+  if(!registered){setStatus("Restoring your session. Please wait a moment.");return;}
+  if(searching){setStatus("Already searching for an opponent...");return;}
+  if(gameId){setStatus("You are already in a game. Use Reconnect only if the board is out of sync.");return;}
+  game.reset();myColor=null;selected=null;legalMoves=[];pendingPromotion=null;gameEnded=false;
+  promotionBox.style.display="none";whiteTime=blackTime=null;clockRunning=false;clockTurn=null;updateClocks();renderBoard();
+  searching=true;findBtn.textContent="Searching...";setStatus("Searching for an opponent...");
+  socket.emit("find_match",{control:timeControlBox.value,side:playSideBox.value});
 }
-function flipBoard(){ flipped = !flipped; renderBoard(); }
+function flipBoard(){flipped=!flipped;renderBoard();}
 function resetConnection(){
-  if (socket) { socket.disconnect(); socket = null; }
-  connected = false; registered = false; searching = false;
-  findBtn.disabled = true;
-  setStatus("Reconnecting to chess server and restoring your game...");
-  connectServer();
+  if(socket){socket.disconnect();socket=null;}connected=false;registered=false;searching=false;findBtn.disabled=true;
+  setStatus("Reconnecting to chess server and restoring your game...");connectServer();
 }
-findBtn.disabled = true;
-renderBoard();
-connectServer();
+findBtn.disabled=true;renderBoard();connectServer();
 </script>
 </body>
 </html>
