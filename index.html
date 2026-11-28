@@ -103,58 +103,7 @@ function playCastleSound() {
   setTimeout(() => playAudio("castle"), 220);
 }
 
-let checkCtx;
-
-function playCheckSound() {
-  checkCtx = checkCtx || new (window.AudioContext || window.webkitAudioContext)();
-  if (checkCtx.state === "suspended") checkCtx.resume();
-
-  const t = checkCtx.currentTime;
-
-  // Deep impact
-  function impact() {
-    const o = checkCtx.createOscillator();
-    const g = checkCtx.createGain();
-
-    o.type = "sine";
-    o.frequency.setValueAtTime(150, t);
-    o.frequency.exponentialRampToValueAtTime(48, t + 0.38);
-
-    g.gain.setValueAtTime(0.8, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
-
-    o.connect(g);
-    g.connect(checkCtx.destination);
-    o.start(t);
-    o.stop(t + 0.4);
-  }
-
-  // Sharp rising alert
-  function alertTone(freq1, freq2, start, duration) {
-    const o = checkCtx.createOscillator();
-    const g = checkCtx.createGain();
-
-    o.type = "triangle";
-    o.frequency.setValueAtTime(freq1, t + start);
-    o.frequency.exponentialRampToValueAtTime(freq2, t + start + duration);
-
-    g.gain.setValueAtTime(0.001, t + start);
-    g.gain.exponentialRampToValueAtTime(0.5, t + start + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.001, t + start + duration);
-
-    o.connect(g);
-    g.connect(checkCtx.destination);
-
-    o.start(t + start);
-    o.stop(t + start + duration);
-  }
-
-  impact();
-  alertTone(600, 1100, 0.08, 0.25);
-  alertTone(850, 1250, 0.32, 0.28);
-}
-
-
+  
 let endCtx;
 
 function playEndSound(result) {
@@ -199,11 +148,6 @@ function detectAndPlayStateSound(oldFen,data){
 
   if(data.game_over){
     playEndSound(data.result);
-    return;
-  }
-
-  if(newGame.in_check()){
-    playCheckSound();
     return;
   }
 
