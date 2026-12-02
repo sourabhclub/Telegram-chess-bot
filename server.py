@@ -16,15 +16,21 @@ socketio = SocketIO(app, cors_allowed_origins='*', manage_session=False,
                     ping_interval=25, ping_timeout=60, async_mode='threading')
 
 STATE_LOCK = threading.RLock()
-WAITING = {}       # token -> {control, side}
+WAITING = {}       # token -> {control, side, rated}
+LOBBY = {}         # request_id -> {owner, control, side, rated, created}
 GAMES = {}         # game_id -> in-memory active/finished game
 SESSIONS = {}      # token -> current Socket.IO SID
 SID_TOKENS = {}    # SID -> token
-TIME_CONTROLS = {
-    '2+0': (120, 0), '3+0': (180, 0), '3+2': (180, 2),
-    '5+0': (300, 0), '5+3': (300, 3), '10+0': (600, 0),
-    '10+5': (600, 5), '15+10': (900, 10), '30+0': (1800, 0),
-}
+def parse_control(control):
+    try:
+        minutes, increment = str(control).split('+', 1)
+        minutes, increment = int(minutes), int(increment)
+        if not 1 <= minutes <= 90 or not 0 <= increment <= 60:
+            return None
+        return minutes * 60, increment
+    except (TypeError, ValueError):
+        return None
+
 DB_PATH = os.environ.get('CHESS_DB', 'chess_data.sqlite3')
 
 
@@ -45,6 +51,12 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT, game_id TEXT, white_token TEXT,
             black_token TEXT, white_name TEXT, black_name TEXT, result TEXT,
             pgn TEXT, control TEXT, created REAL)''')
+        # Backward-compatible additions for databases created by earlier versions.
+        columns = {row['name'] for row in conn.execute('PRAGMA table_info(history)').fetchall()}
+        for name, definition in (('final_fen', "TEXT DEFAULT ''"), ('white_rating', 'INTEGER DEFAULT 1200'),
+                                 ('black_rating', 'INTEGER DEFAULT 1200'), ('rated', 'INTEGER DEFAULT 1')):
+            if name not in columns:
+                conn.execute(f'ALTER TABLE history ADD COLUMN {name} {definition}')
 
 
 init_db()
@@ -68,7 +80,7 @@ def profile_data(token):
 def game_for_player(token, active_only=True):
     for game_id, game in GAMES.items():
         if token in (game['white_token'], game['black_token']):
-            if not active_only or not game.get('result'):
+            if not active_only or (not game.get('result') and not game['board'].is_game_over()):
                 return game_id, game
     return None, None
 
@@ -103,9 +115,22 @@ def game_moves(game):
     return result
 
 
+
+def move_counts(game):
+    replay = chess.Board()
+    white = black = 0
+    for move in game['board'].move_stack:
+        if replay.turn == chess.WHITE: white += 1
+        else: black += 1
+        replay.push(move)
+    return white, black
+
 def game_payload(game_id, game, token=None):
     board = game['board']
     white_time, black_time = clock_values(game)
+    white_player = get_player(game['white_token'])
+    black_player = get_player(game['black_token'])
+    white_moves, black_moves = move_counts(game)
     data = {
         'game_id': game_id,
         'fen': board.fen(),
@@ -115,11 +140,17 @@ def game_payload(game_id, game, token=None):
         'white_time': white_time,
         'black_time': black_time,
         'increment': game['increment'],
+        'control': game.get('control', '5+0'), 'rated': bool(game.get('rated', True)),
+        'white_rating': white_player['rating'],
+        'black_rating': black_player['rating'],
         'clock_running': not bool(game.get('result')) and not board.is_game_over(),
-        'moves': game_moves(game),
+        'moves': game_moves(game), 'white_moves': white_moves, 'black_moves': black_moves,
+        'cancel_allowed': white_moves <= 4 and black_moves <= 4,
         'last_move': board.peek().uci() if board.move_stack else None,
-        'white_name': get_player(game['white_token'])['username'],
-        'black_name': get_player(game['black_token'])['username'],
+        'white_name': white_player['username'],
+        'black_name': black_player['username'],
+        'white_avatar': white_player.get('avatar', ''),
+        'black_avatar': black_player.get('avatar', ''),
     }
     if token:
         data['color'] = player_color(game, token)
@@ -128,6 +159,10 @@ def game_payload(game_id, game, token=None):
 
 def make_pgn(game):
     pgn_game = chess.pgn.Game()
+    pgn_game.headers['Event'] = 'Chess Arena'
+    pgn_game.headers['Site'] = os.environ.get('SITE_URL', 'https://sourabhclub.github.io/Telegram-chess-bot/').rstrip('/')
+    pgn_game.headers['Date'] = time.strftime('%Y.%m.%d', time.localtime(game.get('created_at', time.time())))
+    pgn_game.headers['Round'] = '1'
     pgn_game.headers['White'] = get_player(game['white_token'])['username']
     pgn_game.headers['Black'] = get_player(game['black_token'])['username']
     pgn_game.headers['TimeControl'] = game.get('control', '?')
@@ -155,7 +190,7 @@ def finish_game(game_id, game, result):
     white_player, black_player = get_player(white_token), get_player(black_token)
     score = 1.0 if result == '1-0' else 0.0 if result == '0-1' else 0.5
     expected_white = 1 / (1 + 10 ** ((black_player['rating'] - white_player['rating']) / 400))
-    delta = round(24 * (score - expected_white))
+    delta = round(24 * (score - expected_white)) if game.get('rated', True) else 0
     with db_connect() as conn:
         conn.execute('''UPDATE players SET games=games+1, wins=wins+?, losses=losses+?,
                         draws=draws+?, rating=rating+? WHERE token=?''',
@@ -164,9 +199,13 @@ def finish_game(game_id, game, result):
                         draws=draws+?, rating=rating+? WHERE token=?''',
                      (int(score == 0), int(score == 1), int(score == 0.5), -delta, black_token))
         conn.execute('''INSERT INTO history(game_id,white_token,black_token,white_name,black_name,
-                        result,pgn,control,created) VALUES(?,?,?,?,?,?,?,?,?)''',
+                        result,pgn,control,created,final_fen,white_rating,black_rating,rated)
+                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                      (game_id, white_token, black_token, white_player['username'],
-                      black_player['username'], result, make_pgn(game), game.get('control', ''), time.time()))
+                      black_player['username'], result, make_pgn(game), game.get('control', ''),
+                      game.get('created_at', time.time()), game['board'].fen(),
+                      white_player['rating'] + delta, black_player['rating'] - delta,
+                      int(bool(game.get('rated', True)))))
     game['saved'] = True
     broadcast_state(game_id, game)
     socketio.emit('game_finished', {'result': result}, to=game_id)
@@ -188,7 +227,7 @@ def timer_worker():
 
 
 def compatible(a, b):
-    return a['control'] == b['control'] and not (a['side'] == b['side'] and a['side'] in ('white', 'black'))
+    return a['control'] == b['control'] and a.get('rated', True) == b.get('rated', True) and not (a['side'] == b['side'] and a['side'] in ('white', 'black'))
 
 
 def assigned_colors(a, b):
@@ -202,12 +241,16 @@ def assigned_colors(a, b):
 def start_game(token_a, token_b, prefs_a, prefs_b, sid_a, sid_b):
     game_id = secrets.token_urlsafe(8)
     white_token, black_token = (token_a, token_b) if assigned_colors(prefs_a, prefs_b) == ('white', 'black') else (token_b, token_a)
-    initial, increment = TIME_CONTROLS[prefs_a['control']]
+    parsed_control = parse_control(prefs_a['control'])
+    if not parsed_control:
+        raise ValueError('Invalid time control')
+    initial, increment = parsed_control
     game = {
         'board': chess.Board(), 'white_token': white_token, 'black_token': black_token,
         'white_time': float(initial), 'black_time': float(initial), 'increment': increment,
-        'started': time.monotonic(), 'control': prefs_a['control'], 'chat': [],
+        'started': time.monotonic(), 'created_at': time.time(), 'control': prefs_a['control'], 'chat': [],
         'draw_offer': None, 'saved': False,
+        'rated': bool(prefs_a.get('rated', True)),
     }
     GAMES[game_id] = game
     join_room(game_id, sid=sid_a)
@@ -251,7 +294,8 @@ def public_games_list():
         items.append({
             'game_id': game_id, 'white': white['username'], 'black': black['username'],
             'white_rating': white['rating'], 'black_rating': black['rating'],
-            'control': game['control'], 'turn': 'White' if game['board'].turn else 'Black',
+            'control': game['control'], 'rated': bool(game.get('rated', True)),
+            'turn': 'White' if game['board'].turn else 'Black',
             'moves': len(game['board'].move_stack),
         })
     return items
@@ -271,8 +315,9 @@ def register_player(data):
         SESSIONS[token] = sid
         SID_TOKENS[sid] = token
         emit('session_ready', {'player_token': token, 'profile': profile_data(token)})
+        requested_game_id = (data or {}).get('resume_game_id', '')
         game_id, game = game_for_player(token)
-        if game_id:
+        if game_id and requested_game_id == game_id:
             join_room(game_id, sid=sid)
             emit('resume_game', game_payload(game_id, game, token))
             emit('chat_history', list(game['chat']))
@@ -291,14 +336,20 @@ def find_match(data=None):
             emit('error_message', {'message': 'Session is still initializing.'})
             return
         game_id, game = game_for_player(token)
+        requested_game_id = data.get('resume_game_id', '')
         if game_id:
-            emit('resume_game', game_payload(game_id, game, token))
+            if requested_game_id == game_id:
+                join_room(game_id, sid=sid)
+                emit('resume_game', game_payload(game_id, game, token))
+            else:
+                emit('error_message', {'message': 'You have an active game in another tab. Return to that tab to reconnect, or finish that game first.'})
             return
         control, side = data.get('control', '5+0'), data.get('side', 'random')
-        if control not in TIME_CONTROLS or side not in ('white', 'black', 'random'):
+        rated = bool(data.get('rated', True))
+        if not parse_control(control) or side not in ('white', 'black', 'random'):
             emit('error_message', {'message': 'Invalid time control or side.'})
             return
-        WAITING[token] = {'control': control, 'side': side}
+        WAITING[token] = {'control': control, 'side': side, 'rated': rated}
         if not try_match(token):
             emit('waiting', {'message': 'Waiting for an opponent', 'control': control, 'side': side})
 
@@ -364,6 +415,27 @@ def make_move(data):
             broadcast_state(game_id, game)
 
 
+@socketio.on('cancel_game')
+def cancel_game():
+    sid = request.sid
+    with STATE_LOCK:
+        token = SID_TOKENS.get(sid)
+        game_id, game = game_for_player(token) if token else (None, None)
+        if not game or game.get('result'):
+            emit('action_error', {'action': 'cancel_game', 'message': 'No active game to cancel.'})
+            return
+        white_moves, black_moves = move_counts(game)
+        if white_moves > 4 or black_moves > 4:
+            emit('action_error', {'action': 'cancel_game', 'message': 'Cancellation is available only through each player’s first 4 moves.'})
+            return
+        GAMES.pop(game_id, None)
+        for player_token in (game['white_token'], game['black_token']):
+            player_sid = SESSIONS.get(player_token)
+            if player_sid:
+                socketio.emit('game_cancelled', {'game_id': game_id, 'message': 'Game cancelled by a player.'}, to=player_sid)
+        emit('action_confirmed', {'action': 'cancel_game', 'message': 'Game cancelled.'})
+
+
 @socketio.on('resign')
 def resign():
     sid = request.sid
@@ -408,6 +480,7 @@ def draw_response(data):
             emit('action_error', {'action': 'draw_response', 'message': 'No opponent draw offer is pending.'})
             return
         if (data or {}).get('accept'):
+            socketio.emit('draw_accepted', {'message': 'Draw accepted.'}, to=game_id)
             finish_game(game_id, game, '1/2-1/2')
         else:
             game['draw_offer'] = None
@@ -442,19 +515,25 @@ def cancel_search():
 @socketio.on('game_chat')
 def game_chat(data):
     sid = request.sid
-    message = str((data or {}).get('message', '')).strip()[:300]
+    data = data or {}
+    message = str(data.get('message', '')).strip()[:300]
     if not message:
-        return
+        return {'ok': False, 'message': 'Type a message first.'}
     with STATE_LOCK:
         token = SID_TOKENS.get(sid)
         game_id, game = game_for_player(token) if token else (None, None)
-        if not game:
-            emit('action_error', {'action': 'game_chat', 'message': 'No active game chat.'})
-            return
+        if not game or game.get('result') or game['board'].is_game_over():
+            return {'ok': False, 'message': 'No active game chat is available.'}
         entry = {'username': get_player(token)['username'], 'message': message,
                  'color': player_color(game, token), 'time': time.time()}
         game['chat'].append(entry)
-        socketio.emit('chat_message', entry, to=game_id)
+        # Send directly to both current sockets. This avoids silent room-membership
+        # failures after reconnecting or switching browser tabs.
+        for player_token in (game['white_token'], game['black_token']):
+            player_sid = SESSIONS.get(player_token)
+            if player_sid:
+                socketio.emit('chat_message', entry, to=player_sid)
+        return {'ok': True, 'message': 'Message delivered.'}
 
 
 @socketio.on('get_profile')
@@ -484,7 +563,7 @@ def get_history():
     if not token:
         return
     with db_connect() as conn:
-        rows = conn.execute('''SELECT id,game_id,white_name,black_name,result,pgn,control,created
+        rows = conn.execute('''SELECT id,game_id,white_name,black_name,result,pgn,control,created,final_fen,white_rating,black_rating,rated
                                FROM history WHERE white_token=? OR black_token=?
                                ORDER BY id DESC LIMIT 50''', (token, token)).fetchall()
     emit('history_data', [dict(row) for row in rows])
@@ -493,7 +572,144 @@ def get_history():
 @socketio.on('get_public_games')
 def get_public_games():
     with STATE_LOCK:
-        emit('public_games_data', public_games_list())
+        live = public_games_list()
+    with db_connect() as conn:
+        rows = conn.execute('''SELECT id, game_id, white_name, black_name, result, pgn,
+                               control, created, white_rating, black_rating, rated
+                               FROM history ORDER BY id DESC LIMIT 30''').fetchall()
+    completed = []
+    for row in rows:
+        item = dict(row)
+        item.update({'white': item.get('white_name'), 'black': item.get('black_name')})
+        completed.append(item)
+    emit('public_games_data', {'live': live, 'completed': completed})
+
+
+@socketio.on('watch_game')
+def watch_game(data):
+    game_id = (data or {}).get('game_id')
+    sid = request.sid
+    with STATE_LOCK:
+        game = GAMES.get(game_id)
+        if not game:
+            emit('action_error', {'action': 'watch_game', 'message': 'This game is no longer available.'})
+            return
+        join_room(game_id, sid=sid)
+        payload = game_payload(game_id, game)
+        payload['spectator'] = True
+        emit('watch_game_data', payload)
+
+
+@socketio.on('create_lobby_game')
+def create_lobby_game(data):
+    data = data or {}
+    token = SID_TOKENS.get(request.sid)
+    control, side = data.get('control', '5+0'), data.get('side', 'random')
+    if not token or not parse_control(control) or side not in ('white', 'black', 'random'):
+        emit('action_error', {'action': 'create_lobby_game', 'message': 'Invalid lobby settings.'})
+        return
+    with STATE_LOCK:
+        if game_for_player(token)[0]:
+            emit('action_error', {'action': 'create_lobby_game', 'message': 'Finish your current game first.'})
+            return
+        request_id = secrets.token_urlsafe(8)
+        LOBBY[request_id] = {'owner': token, 'control': control, 'side': side,
+                             'rated': bool(data.get('rated', True)),
+                             'rank_filter': str(data.get('rank_filter', 'any')),
+                             'greeting': str(data.get('greeting', '')).strip()[:100],
+                             'created': time.time()}
+        emit('lobby_created', {'request_id': request_id})
+        socketio.emit('lobby_games_data', lobby_games_list())
+
+
+def lobby_games_list():
+    result = []
+    for rid, item in LOBBY.items():
+        player = get_player(item['owner'])
+        result.append({'request_id': rid, 'username': player['username'], 'rating': player['rating'],
+                       'control': item['control'], 'side': item['side'], 'rated': item['rated'],
+                       'rank_filter': item.get('rank_filter', 'any'),
+                       'greeting': item.get('greeting', '')})
+    return result
+
+
+@socketio.on('get_lobby_games')
+def get_lobby_games():
+    with STATE_LOCK:
+        emit('lobby_games_data', lobby_games_list())
+
+
+@socketio.on('join_lobby_game')
+def join_lobby_game(data):
+    data = data or {}
+    token = SID_TOKENS.get(request.sid)
+    rid = data.get('request_id')
+    with STATE_LOCK:
+        item = LOBBY.get(rid)
+        if not token or not item or item['owner'] == token or not SESSIONS.get(item['owner']):
+            emit('action_error', {'action': 'join_lobby_game', 'message': 'Lobby request is no longer available.'})
+            return
+        if game_for_player(token)[0] or game_for_player(item['owner'])[0]:
+            emit('action_error', {'action': 'join_lobby_game', 'message': 'A player is already in a game.'})
+            return
+        rank_filter = str(item.get('rank_filter', 'any'))
+        joiner = get_player(token)
+        joiner_rating = int(joiner.get('rating', 1200))
+        if rank_filter != 'any':
+            try:
+                floor = int(rank_filter)
+            except ValueError:
+                floor = 0
+            ceiling = floor + 199
+            if floor == 1200:
+                floor, ceiling = 0, 1199
+            elif floor >= 2600:
+                ceiling = 10000
+            if not floor <= joiner_rating <= ceiling:
+                emit('action_error', {'action': 'join_lobby_game', 'message': 'This request is restricted to a different rating range.'})
+                return
+        LOBBY.pop(rid, None)
+        owner_prefs = {'control': item['control'], 'side': item['side'], 'rated': item['rated']}
+        joiner_prefs = {'control': item['control'], 'side': data.get('side', 'random'), 'rated': item['rated']}
+        if joiner_prefs['side'] not in ('white', 'black', 'random') or not compatible(owner_prefs, joiner_prefs):
+            emit('action_error', {'action': 'join_lobby_game', 'message': 'Choose a compatible side.'})
+            LOBBY[rid] = item
+            return
+        start_game(item['owner'], token, owner_prefs, joiner_prefs,
+                   SESSIONS[item['owner']], request.sid)
+        socketio.emit('lobby_games_data', lobby_games_list())
+
+
+@socketio.on('get_history_game')
+def get_history_game(data):
+    token = SID_TOKENS.get(request.sid)
+    row_id = (data or {}).get('id')
+    if not token:
+        return
+    with db_connect() as conn:
+        row = conn.execute('SELECT * FROM history WHERE id=? AND (white_token=? OR black_token=?)',
+                           (row_id, token, token)).fetchone()
+    if row:
+        item = dict(row)
+        try:
+            parsed = chess.pgn.read_game(StringIO(item.get('pgn') or ''))
+            if parsed is None: parsed = chess.pgn.Game()
+            headers = parsed.headers
+            headers['Event'] = 'Chess Arena'
+            headers['Site'] = os.environ.get('SITE_URL', 'https://sourabhclub.github.io/Telegram-chess-bot/').rstrip('/')
+            stamp = item.get('created') or time.time()
+            headers['Date'] = time.strftime('%Y.%m.%d', time.localtime(stamp))
+            headers['Round'] = '1'
+            headers['White'] = item.get('white_name') or headers.get('White', 'White')
+            headers['Black'] = item.get('black_name') or headers.get('Black', 'Black')
+            headers['Result'] = item.get('result') or headers.get('Result', '*')
+            headers['TimeControl'] = item.get('control') or headers.get('TimeControl', '?')
+            item['pgn'] = parsed.accept(chess.pgn.StringExporter(headers=True, variations=True, comments=True))
+        except Exception:
+            pass
+        emit('history_game_data', item)
+    else:
+        emit('action_error', {'action': 'get_history_game', 'message': 'Game record not found.'})
 
 
 @socketio.on('get_pgn')
