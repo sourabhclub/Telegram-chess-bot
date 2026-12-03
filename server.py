@@ -75,7 +75,7 @@ def init_db():
             updated REAL NOT NULL)''')
         conn.execute('''CREATE TABLE IF NOT EXISTS private_game_chat (
             id INTEGER PRIMARY KEY AUTOINCREMENT, game_id TEXT NOT NULL, username TEXT NOT NULL,
-            message TEXT NOT NULL, color TEXT, time REAL NOT NULL)''')
+            message TEXT NOT NULL, color TEXT, time REAL NOT NULL, avatar TEXT DEFAULT '')''')
         conn.execute('''CREATE TABLE IF NOT EXISTS telegram_sessions (
             session_token TEXT PRIMARY KEY, player_token TEXT NOT NULL, expires REAL NOT NULL)''')
         # Backward-compatible additions for databases created by earlier versions.
@@ -84,20 +84,23 @@ def init_db():
                                  ('black_rating', 'INTEGER DEFAULT 1200'), ('rated', 'INTEGER DEFAULT 1')):
             if name not in columns:
                 conn.execute(f'ALTER TABLE history ADD COLUMN {name} {definition}')
+        chat_columns = {row['name'] for row in conn.execute('PRAGMA table_info(private_game_chat)').fetchall()}
+        if 'avatar' not in chat_columns:
+            conn.execute("ALTER TABLE private_game_chat ADD COLUMN avatar TEXT DEFAULT ''")
         invite_columns = {row['name'] for row in conn.execute('PRAGMA table_info(telegram_invites)').fetchall()}
         if 'settings_setter' not in invite_columns:
             conn.execute('ALTER TABLE telegram_invites ADD COLUMN settings_setter TEXT')
 
 
-def ensure_telegram_player(telegram_id, username='', first_name=''):
+def ensure_telegram_player(telegram_id, username='', first_name='', avatar=''):
     token = 'tg:' + str(telegram_id)
     label = (username or first_name or ('Player-' + str(telegram_id)[-5:])).strip()[:24]
     with db_connect() as conn:
         row = conn.execute('SELECT token FROM players WHERE token=?', (token,)).fetchone()
         if row is None:
-            conn.execute('INSERT INTO players(token,username,rating) VALUES(?,?,1200)', (token, label))
-        elif label:
-            conn.execute('UPDATE players SET username=? WHERE token=?', (label, token))
+            conn.execute('INSERT INTO players(token,username,rating,avatar) VALUES(?,?,1200,?)', (token, label, str(avatar or '')[:500]))
+        elif label or avatar:
+            conn.execute('UPDATE players SET username=?, avatar=CASE WHEN ? != ? THEN ? ELSE avatar END WHERE token=?', (label, str(avatar or ''), '', str(avatar or '')[:500], token))
     return token
 
 
@@ -152,7 +155,7 @@ def restore_private_games():
                     'rated': bool(data.get('rated', True)), 'result': data.get('result'),
                     'private_invite_id': invite_row_by_game(row['game_id'])}
             with db_connect() as conn:
-                chat_rows = conn.execute('SELECT username,message,color,time FROM private_game_chat WHERE game_id=? ORDER BY id', (row['game_id'],)).fetchall()
+                chat_rows = conn.execute('SELECT username,message,color,time,avatar FROM private_game_chat WHERE game_id=? ORDER BY id', (row['game_id'],)).fetchall()
             if chat_rows: game['chat'] = [dict(x) for x in chat_rows]
             GAMES[row['game_id']] = game
     except Exception:
@@ -653,13 +656,14 @@ def game_chat(data):
             invite = invite_row(game.get('private_invite_id', '')) if game.get('private_invite_id') else None
             if not invite or invite.get('status') not in ('started', 'finished'):
                 return {'ok': False, 'message': 'Spectator chat is unavailable.'}
-        entry = {'username': get_player(token)['username'], 'message': message,
+        player = get_player(token)
+        entry = {'username': player['username'], 'avatar': player.get('avatar', ''), 'message': message,
                  'color': player_color(game, token), 'time': time.time()}
         game['chat'].append(entry)
         if game.get('private_invite_id'):
             with db_connect() as conn:
-                conn.execute('INSERT INTO private_game_chat(game_id,username,message,color,time) VALUES(?,?,?,?,?)',
-                             (game_id, entry['username'], message, entry['color'], entry['time']))
+                conn.execute('INSERT INTO private_game_chat(game_id,username,message,color,time,avatar) VALUES(?,?,?,?,?,?)',
+                             (game_id, entry['username'], message, entry['color'], entry['time'], entry['avatar']))
             private_game_save(game_id, game)
         socketio.emit('chat_message', entry, to=game_id)
         return {'ok': True, 'message': 'Message delivered.'}
@@ -914,7 +918,7 @@ def _telegram_user_from_init_data(init_data):
 def telegram_auth():
     try:
         user = _telegram_user_from_init_data((request.get_json(silent=True) or {}).get('initData', ''))
-        token = ensure_telegram_player(user['id'], user.get('username', ''), user.get('first_name', ''))
+        token = ensure_telegram_player(user['id'], user.get('username', ''), user.get('first_name', ''), user.get('photo_url', ''))
         session_token = secrets.token_urlsafe(32)
         with db_connect() as conn:
             conn.execute('INSERT INTO telegram_sessions(session_token,player_token,expires) VALUES(?,?,?)',
@@ -945,10 +949,11 @@ def _invite_view(invite, token):
         invite = invite_row(invite['invite_id'])
     is_opponent = token == invite.get('opponent_token')
     settings = json.loads(invite['settings_json']) if invite.get('settings_json') else None
+    setter_profile = profile_data(invite['settings_setter']) if invite.get('settings_setter') else None
     role = 'player' if is_owner or is_opponent else 'spectator'
     return {'invite_id': invite['invite_id'], 'status': invite['status'], 'role': role,
             'is_owner': is_owner, 'is_opponent': is_opponent, 'settings_locked': bool(settings),
-            'settings': settings, 'owner_ready': bool(invite['owner_ready']),
+            'settings': settings, 'settings_setter': setter_profile, 'owner_ready': bool(invite['owner_ready']),
             'opponent_ready': bool(invite['opponent_ready']), 'game_id': invite.get('game_id')}
 
 
