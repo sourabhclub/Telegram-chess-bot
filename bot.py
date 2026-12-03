@@ -17,6 +17,8 @@ from telegram import (
     Update,
     WebAppInfo,
 )
+from server import create_private_invite
+
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -74,6 +76,16 @@ HELP_TEXT = (
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    # Private game links are opened in the Mini App with their unique invite token.
+    if context.args and context.args[0].startswith("invite_"):
+        invite_id = context.args[0][7:]
+        invite_url = MINI_APP_URL + ("&" if "?" in MINI_APP_URL else "?") + "invite=" + quote(invite_id, safe="")
+        await update.effective_message.reply_text(
+            "♟ Private Chess Arena invitation\n\nOpen the invite to join this one-time game.",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("♟ Open Private Game", web_app=WebAppInfo(url=invite_url))]])
+        )
+        return
+
     # Group inline card deep-links into this private chat. Open the Mini App here,
     # because Telegram Web App buttons are supported in private bot chats.
     if context.args and context.args[0].startswith("groupgame"):
@@ -96,9 +108,21 @@ async def play(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def create_game(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user = update.effective_user
+    if not user:
+        await update.effective_message.reply_text("Open this command in a private chat with the bot.")
+        return
+    invite_id = create_private_invite(user.id)
+    deep_link = f"https://t.me/{BOT_USERNAME}?start=invite_{invite_id}"
+    share_url = "https://t.me/share/url?url=" + quote(deep_link, safe="") + "&text=" + quote("Join my private Chess Arena game! ♟", safe="")
     await update.effective_message.reply_text(
-        "🎮 Open Chess Arena to choose your time control and start a game.",
-        reply_markup=launch_keyboard(),
+        "🎮 *Private game invitation created!*\n\n"
+        "Share this one-time link with one friend. Either player can choose the settings; the first save locks them.",
+        parse_mode="Markdown",
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("👥 Share Invite", url=share_url)],
+            [InlineKeyboardButton("♟ Open Game Settings", web_app=WebAppInfo(url=MINI_APP_URL + ("&" if "?" in MINI_APP_URL else "?") + "invite=" + quote(invite_id, safe="")))],
+        ]),
     )
 
 
