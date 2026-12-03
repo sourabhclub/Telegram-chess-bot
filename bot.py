@@ -1,11 +1,8 @@
-"""Chess Arena Telegram bot: chat entry point and Mini App launcher.
+"""Chess Arena Telegram bot: chat menu, Mini App launcher and group inline card.
 
-Run as a separate process from the existing Flask/Socket.IO server:
-    TELEGRAM_BOT_TOKEN=... MINI_APP_URL=https://... python bot.py
-
-This first integration layer intentionally does not import or modify server.py.
+The inline card opens the bot in private chat first; the private-chat button then
+opens the Mini App. A game-specific invite/join flow is a separate backend step.
 """
-
 import logging
 import os
 from urllib.parse import quote
@@ -13,6 +10,8 @@ from urllib.parse import quote
 from telegram import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
+    InlineQueryResultArticle,
+    InputTextMessageContent,
     KeyboardButton,
     ReplyKeyboardMarkup,
     Update,
@@ -20,9 +19,9 @@ from telegram import (
 )
 from telegram.ext import (
     Application,
-    CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
+    InlineQueryHandler,
     MessageHandler,
     filters,
 )
@@ -55,32 +54,37 @@ def main_menu() -> ReplyKeyboardMarkup:
 
 def launch_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
-        [[InlineKeyboardButton("♟ Open Chess Arena", web_app=WebAppInfo(url=MINI_APP_URL))]]
+        [[InlineKeyboardButton("♟ Enter The Game", web_app=WebAppInfo(url=MINI_APP_URL))]]
     )
 
 
 WELCOME = (
-    "♟ *Welcome to Chess Arena!*\n\n"
-    "Play online chess, challenge friends, and track your games.\n\n"
+    "♟ *Welcome to Chess Arena!*\\n\\n"
+    "Play online chess, challenge friends, and track your games.\\n\\n"
     "Tap *Play Chess* to open the full-screen game."
 )
 
 HELP_TEXT = (
-    "📖 *Chess Arena Help*\n\n"
-    "• *Play Chess* — opens Chess Arena in Telegram.\n"
-    "• *Create New Game* — opens the game so you can choose your time control and start.\n"
-    "• *Invite Friends* — share the Chess Arena link with a friend.\n\n"
-    "The chessboard and live gameplay are provided by the Chess Arena web app."
+    "📖 *Chess Arena Help*\\n\\n"
+    "• *Play Chess* — opens Chess Arena in Telegram.\\n"
+    "• *Create New Game* — opens the game so you can choose your settings.\\n"
+    "• *Invite Friends* — share Chess Arena with a friend.\\n\\n"
+    "Group inline card is available by typing @SourabhChessBot in a group."
 )
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    # Keep /start deterministic; deep-link invite handling will be added with
-    # the server-side invitation flow rather than pretending a link is a game.
+    # Group inline card deep-links into this private chat. Open the Mini App here,
+    # because Telegram Web App buttons are supported in private bot chats.
+    if context.args and context.args[0].startswith("groupgame"):
+        await update.effective_message.reply_text(
+            "♟ Chess Arena challenge\\n\\nOpen the game to choose your time control and side.",
+            reply_markup=launch_keyboard(),
+        )
+        return
+
     await update.effective_message.reply_text(
-        WELCOME,
-        parse_mode="Markdown",
-        reply_markup=main_menu(),
+        WELCOME, parse_mode="Markdown", reply_markup=main_menu()
     )
 
 
@@ -99,17 +103,18 @@ async def create_game(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
 
 async def invite_friends(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    # Share the app entry URL for now. A game-specific invite URL requires
-    # the backend invitation/join flow and will be wired in the next stage.
-    share_url = "https://t.me/share/url?url=" + quote(MINI_APP_URL, safe="") + "&text=" + quote(
-        "Join me on Chess Arena! ♟", safe=""
+    share_url = (
+        "https://t.me/share/url?url=" + quote(MINI_APP_URL, safe="")
+        + "&text=" + quote("Join me on Chess Arena! ♟", safe="")
     )
     keyboard = InlineKeyboardMarkup(
-        [[InlineKeyboardButton("👥 Share Chess Arena", url=share_url)],
-         [InlineKeyboardButton("♟ Open Chess Arena", web_app=WebAppInfo(url=MINI_APP_URL))]]
+        [
+            [InlineKeyboardButton("👥 Share Chess Arena", url=share_url)],
+            [InlineKeyboardButton("♟ Open Chess Arena", web_app=WebAppInfo(url=MINI_APP_URL))],
+        ]
     )
     await update.effective_message.reply_text(
-        "👥 Share Chess Arena with a friend. Game-specific invitations will be connected to the live game server in the next stage.",
+        "👥 Share Chess Arena with a friend.",
         reply_markup=keyboard,
     )
 
@@ -118,6 +123,32 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     await update.effective_message.reply_text(
         HELP_TEXT, parse_mode="Markdown", reply_markup=main_menu()
     )
+
+
+async def inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Return a group-ready card when a user types @SourabhChessBot [anything]."""
+    query = update.inline_query.query.strip().lower()
+    if query and query not in {"game", "chess", "new game", "play"}:
+        # Keep the bot useful and predictable: any non-empty query still returns
+        # the single Chess Arena launch card rather than a fake live match.
+        pass
+
+    private_start_url = f"https://t.me/{BOT_USERNAME}?start=groupgame"
+    result = InlineQueryResultArticle(
+        id="chess-arena-create-game",
+        title="♟ Chess Arena — Create New Game",
+        description="Post a Chess Arena card in this group",
+        input_message_content=InputTextMessageContent(
+            "♟ *Chess Arena Challenge*\\n\\n"
+            "Create a game and invite your friends to play.\\n"
+            "Choose your time control and side after opening Chess Arena.",
+            parse_mode="Markdown",
+        ),
+        reply_markup=InlineKeyboardMarkup(
+            [[InlineKeyboardButton("Enter The Game", url=private_start_url)]]
+        ),
+    )
+    await update.inline_query.answer([result], cache_time=0, is_personal=False)
 
 
 async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -140,6 +171,7 @@ def build_application() -> Application:
     application = Application.builder().token(BOT_TOKEN).build()
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("help", help_command))
+    application.add_handler(InlineQueryHandler(inline_game_card))
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, menu_text))
     application.add_error_handler(error_handler)
     return application
