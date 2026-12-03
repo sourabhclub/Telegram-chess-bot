@@ -1,16 +1,16 @@
 """Run the existing Chess Arena backend and Telegram bot in one web service.
 
 This is an additive launcher: server.py remains untouched. The Telegram bot uses
-webhooks on the same Flask app, so no separate paid Render Background Worker is
-needed.
+webhooks on the same Flask app, so no separate paid Render Background Worker
+is needed.
 
-Render Start Command (only after this file is uploaded and env vars are set):
+Render Start Command:
     python server_telegram.py
 
 Required env vars:
-    TELEGRAM_BOT_TOKEN       BotFather token (keep secret)
-    TELEGRAM_WEBHOOK_SECRET Random 32+ character secret using A-Z, a-z, 0-9, _ or -
-    MINI_APP_URL             HTTPS Telegram Mini App URL
+    TELEGRAM_BOT_TOKEN
+    TELEGRAM_WEBHOOK_SECRET
+    MINI_APP_URL
 """
 
 import asyncio
@@ -84,14 +84,22 @@ def telegram_webhook():
 
     supplied_secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
     if not supplied_secret or not __import__("hmac").compare_digest(supplied_secret, WEBHOOK_SECRET):
+        logger.warning("Rejected Telegram webhook request: invalid secret header")
         return jsonify({"ok": False, "error": "unauthorized"}), 403
 
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
+        logger.warning("Rejected Telegram webhook request: invalid JSON")
         return jsonify({"ok": False, "error": "invalid_json"}), 400
 
     try:
         update = Update.de_json(payload, bot_application.bot)
+        update_type = "inline_query" if update.inline_query else (
+            "chosen_inline_result" if update.chosen_inline_result else (
+                "message" if update.message else "other"
+            )
+        )
+        logger.info("Telegram update received: %s", update_type)
         future = asyncio.run_coroutine_threadsafe(
             bot_application.update_queue.put(update), bot_loop
         )
@@ -109,6 +117,47 @@ def telegram_webhook():
 @app.get("/telegram/status")
 def telegram_status():
     return jsonify({"status": "ready" if bot_ready.is_set() else "starting"})
+
+
+@app.get("/telegram/diagnostics")
+def telegram_diagnostics():
+    """Return safe Telegram bot/webhook diagnostics without exposing the token."""
+    if not bot_ready.is_set() or bot_application is None:
+        return jsonify({
+            "status": "starting",
+            "bot_start_error": bot_start_error,
+        }), 503
+
+    async def collect_diagnostics():
+        webhook_info = await bot_application.bot.get_webhook_info()
+        bot_info = await bot_application.bot.get_me()
+        return webhook_info, bot_info
+
+    try:
+        future = asyncio.run_coroutine_threadsafe(
+            collect_diagnostics(), bot_loop
+        )
+        webhook_info, bot_info = future.result(timeout=10)
+        return jsonify({
+            "status": "ready",
+            "bot_username": bot_info.username,
+            "supports_inline_queries": getattr(bot_info, "supports_inline_queries", None),
+            "webhook_url_configured": bool(webhook_info.url),
+            "webhook_url": webhook_info.url,
+            "pending_update_count": webhook_info.pending_update_count,
+            "allowed_updates": webhook_info.allowed_updates,
+            "last_error_date": webhook_info.last_error_date.isoformat()
+                if webhook_info.last_error_date else None,
+            "last_error_message": webhook_info.last_error_message,
+            "max_connections": webhook_info.max_connections,
+            "ip_address": webhook_info.ip_address,
+        })
+    except FutureTimeout:
+        logger.warning("Timed out collecting Telegram diagnostics")
+        return jsonify({"status": "error", "error": "diagnostics_timeout"}), 504
+    except Exception:
+        logger.exception("Failed to collect Telegram diagnostics")
+        return jsonify({"status": "error", "error": "diagnostics_failed"}), 500
 
 
 def main() -> None:
