@@ -61,16 +61,16 @@ def launch_keyboard() -> InlineKeyboardMarkup:
 
 
 WELCOME = (
-    "♟ *Welcome to Chess Arena!*\\n\\n"
-    "Play online chess, challenge friends, and track your games.\\n\\n"
+    "♟ *Welcome to Chess Arena!*\n\n"
+    "Play online chess, challenge friends, and track your games.\n\n"
     "Tap *Play Chess* to open the full-screen game."
 )
 
 HELP_TEXT = (
-    "📖 *Chess Arena Help*\\n\\n"
-    "• *Play Chess* — opens Chess Arena in Telegram.\\n"
-    "• *Create New Game* — opens the game so you can choose your settings.\\n"
-    "• *Invite Friends* — share Chess Arena with a friend.\\n\\n"
+    "📖 *Chess Arena Help*\n\n"
+    "• *Play Chess* — opens Chess Arena in Telegram.\n"
+    "• *Create New Game* — opens the game so you can choose your settings.\n"
+    "• *Invite Friends* — share Chess Arena with a friend.\n\n"
     "Group inline card is available by typing @SourabhChessBot in a group."
 )
 
@@ -90,7 +90,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     # because Telegram Web App buttons are supported in private bot chats.
     if context.args and context.args[0].startswith("groupgame"):
         await update.effective_message.reply_text(
-            "♟ Chess Arena challenge\\n\\nOpen the game to choose your time control and side.",
+            "♟ Chess Arena challenge\n\nOpen the game to choose your time control and side.",
             reply_markup=launch_keyboard(),
         )
         return
@@ -113,7 +113,8 @@ async def create_game(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         await update.effective_message.reply_text("Open this command in a private chat with the bot.")
         return
     invite_id = create_private_invite(user.id)
-    deep_link = f"https://t.me/{BOT_USERNAME}?start=invite_{invite_id}"
+    # Direct Mini App deep link: opens the configured Main Mini App, not bot chat.
+    deep_link = f"https://t.me/{BOT_USERNAME}?startapp=invite_{invite_id}"
     share_url = "https://t.me/share/url?url=" + quote(deep_link, safe="") + "&text=" + quote("Join my private Chess Arena game! ♟", safe="")
     await update.effective_message.reply_text(
         "🎮 *Private game invitation created!*\n\n"
@@ -163,8 +164,8 @@ async def inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         title="♟ Chess Arena — Create New Game",
         description="Post a Chess Arena card in this group",
         input_message_content=InputTextMessageContent(
-            "♟ *Chess Arena Challenge*\\n\\n"
-            "Create a game and invite your friends to play.\\n"
+            "♟ *Chess Arena Challenge*\n\n"
+            "Create a game and invite your friends to play.\n"
             "Choose your time control and side after opening Chess Arena.",
             parse_mode="Markdown",
         ),
