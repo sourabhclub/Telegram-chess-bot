@@ -15,6 +15,17 @@ from flask_socketio import SocketIO, emit, join_room
 
 app = Flask(__name__)
 app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', secrets.token_hex(32))
+
+# Allow the GitHub Pages Mini App to call the Render HTTP API.
+# Socket.IO has its own CORS configuration below; it does not cover Flask routes.
+@app.after_request
+def add_http_cors_headers(response):
+    response.headers['Access-Control-Allow-Origin'] = '*'
+    response.headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
+    response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization'
+    response.headers['Access-Control-Max-Age'] = '86400'
+    return response
+
 socketio = SocketIO(app, cors_allowed_origins='*', manage_session=False,
                     ping_interval=25, ping_timeout=60, async_mode='threading')
 
