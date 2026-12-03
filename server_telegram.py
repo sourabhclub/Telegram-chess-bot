@@ -23,7 +23,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from flask import jsonify, request
 from telegram import Update
 
-from server import app, socketio
+from server import app, socketio, create_telegram_invite_for_user
 from bot import BOT_TOKEN, MINI_APP_URL, build_application
 
 logging.basicConfig(
@@ -31,6 +31,7 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
 logger = logging.getLogger("chess_arena_telegram_webhook")
+logger.info("Private invitation backend API loaded: %s", callable(create_telegram_invite_for_user))
 
 WEBHOOK_SECRET = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "").strip()
 PUBLIC_BASE_URL = os.environ.get("RENDER_EXTERNAL_URL", "").rstrip("/")
