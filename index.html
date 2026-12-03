@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <title>Chess Arena</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/socket.io-client@4.7.5/dist/socket.io.min.js"></script>
@@ -554,7 +555,9 @@ function offerDraw(){if(!gameId||gameEnded){setStatus('No active game for a draw
 async function copyPGN(){if(!gameId){setStatus('No current game to export.');return}if(!socket||!connected){setStatus('Connect to server to retrieve PGN.');return}latestPGN='';const pgn=await new Promise(resolve=>{pgnResolve=resolve;socket.emit('get_pgn',{game_id:gameId});setTimeout(()=>{if(pgnResolve){pgnResolve=null;resolve('')}},5000)});if(!pgn){setStatus('Server PGN unavailable. Update/restart the Chess Arena backend, then try again.');return}try{await navigator.clipboard.writeText(pgn);setStatus('PGN copied to clipboard.')}catch(e){showHistoryPGN(pgn);setStatus('Clipboard unavailable; PGN displayed in panel.')}}
 function syncVisualViewport(){const height=(window.visualViewport&&window.visualViewport.height)||window.innerHeight;document.documentElement.style.setProperty('--app-vh',height+'px')}syncVisualViewport();window.addEventListener('resize',syncVisualViewport,{passive:true});if(window.visualViewport)window.visualViewport.addEventListener('resize',syncVisualViewport,{passive:true});
 updateFindButtonState();updateResignDrawButtons();renderBoard();
-let privateInviteId=new URLSearchParams(location.search).get('invite')||'';
+let privateInviteId=new URLSearchParams(location.search).get('invite')||new URLSearchParams(location.search).get('tgWebAppStartParam')||'';
+if(!privateInviteId){const t=window.Telegram&&window.Telegram.WebApp;privateInviteId=(t&&t.initDataUnsafe&&t.initDataUnsafe.start_param)||'';}
+if(privateInviteId.startsWith('invite_'))privateInviteId=privateInviteId.slice(7);
 let privateInviteAuth='';let privateInviteSide='random';let privateInviteState=null;
 function privateApi(path,method='GET',body=null){return fetch(SERVER_URL+path,{method,headers:{'Content-Type':'application/json','Authorization':'Bearer '+privateInviteAuth},body:body?JSON.stringify(body):undefined}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.error||'Request failed');return d})}
 function privateInviteRender(d){privateInviteState=d;if(d.status==='started'){$('privateInvitePanel').style.display='none';return;}$('privateInvitePanel').style.display='block';$('privateInviteStatus').textContent=d.is_owner?'You created this private invitation.':'You joined this private invitation.';const settings=$('privateInviteSettings'),locked=$('privateInviteLocked'),ready=$('privateReadyBtn');if(!d.settings_locked){settings.style.display='block';locked.style.display='none';ready.style.display='none';}else{settings.style.display='none';locked.style.display='block';locked.textContent='Settings locked: '+d.settings.control+' · '+(d.settings.rated?'Rated':'Unrated')+' · '+d.settings.side+'.';ready.style.display='block';ready.textContent=(d.is_owner?d.owner_ready:d.opponent_ready)?'Waiting for other player…':"I'm Ready";ready.disabled=!!(d.is_owner?d.owner_ready:d.opponent_ready);$('privateInviteStatus').textContent='Both players can confirm when ready. Settings can no longer be changed.';}}
