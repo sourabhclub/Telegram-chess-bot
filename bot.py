@@ -17,8 +17,6 @@ from telegram import (
     Update,
     WebAppInfo,
 )
-from server import create_private_invite
-
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -61,43 +59,36 @@ def launch_keyboard() -> InlineKeyboardMarkup:
 
 
 WELCOME = (
-    "♟ *Welcome to Chess Arena!*\n\n"
-    "Play online chess, challenge friends, and track your games.\n\n"
+    "♟ *Welcome to Chess Arena!*\\n\\n"
+    "Play online chess, challenge friends, and track your games.\\n\\n"
     "Tap *Play Chess* to open the full-screen game."
 )
 
 HELP_TEXT = (
-    "📖 *Chess Arena Help*\n\n"
-    "• *Play Chess* — opens Chess Arena in Telegram.\n"
-    "• *Create New Game* — opens the game so you can choose your settings.\n"
-    "• *Invite Friends* — share Chess Arena with a friend.\n\n"
+    "📖 *Chess Arena Help*\\n\\n"
+    "• *Play Chess* — opens Chess Arena in Telegram.\\n"
+    "• *Create New Game* — opens the game so you can choose your settings.\\n"
+    "• *Invite Friends* — share Chess Arena with a friend.\\n\\n"
     "Group inline card is available by typing @SourabhChessBot in a group."
 )
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    # Private game links are opened in the Mini App with their unique invite token.
     if context.args and context.args[0].startswith("invite_"):
         invite_id = context.args[0][7:]
-        invite_url = MINI_APP_URL + ("&" if "?" in MINI_APP_URL else "?") + "invite=" + quote(invite_id, safe="")
+        invite_url = MINI_APP_URL + "?invite=" + quote(invite_id, safe="")
         await update.effective_message.reply_text(
-            "♟ Private Chess Arena invitation\n\nOpen the invite to join this one-time game.",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("♟ Open Private Game", web_app=WebAppInfo(url=invite_url))]])
+            "♟ Private Chess Arena invitation. Open the same game link to play or watch.",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("Enter The Game", web_app=WebAppInfo(url=invite_url))]]),
         )
         return
-
-    # Group inline card deep-links into this private chat. Open the Mini App here,
-    # because Telegram Web App buttons are supported in private bot chats.
     if context.args and context.args[0].startswith("groupgame"):
         await update.effective_message.reply_text(
-            "♟ Chess Arena challenge\n\nOpen the game to choose your time control and side.",
+            "♟ Chess Arena challenge\n\nCreate a private game and share its unique link.",
             reply_markup=launch_keyboard(),
         )
         return
-
-    await update.effective_message.reply_text(
-        WELCOME, parse_mode="Markdown", reply_markup=main_menu()
-    )
+    await update.effective_message.reply_text(WELCOME, parse_mode="Markdown", reply_markup=main_menu())
 
 
 async def play(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -108,23 +99,23 @@ async def play(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def create_game(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    user = update.effective_user
-    if not user:
-        await update.effective_message.reply_text("Open this command in a private chat with the bot.")
-        return
-    invite_id = create_private_invite(user.id)
-    # Direct Mini App deep link: opens the configured Main Mini App, not bot chat.
-    deep_link = f"https://t.me/{BOT_USERNAME}?startapp=invite_{invite_id}"
-    share_url = "https://t.me/share/url?url=" + quote(deep_link, safe="") + "&text=" + quote("Join my private Chess Arena game! ♟", safe="")
-    await update.effective_message.reply_text(
-        "🎮 *Private game invitation created!*\n\n"
-        "Share this one-time link with one friend. Either player can choose the settings; the first save locks them.",
-        parse_mode="Markdown",
-        reply_markup=InlineKeyboardMarkup([
-            [InlineKeyboardButton("👥 Share Invite", url=share_url)],
-            [InlineKeyboardButton("♟ Open Game Settings", web_app=WebAppInfo(url=MINI_APP_URL + ("&" if "?" in MINI_APP_URL else "?") + "invite=" + quote(invite_id, safe="")))],
-        ]),
-    )
+    try:
+        from server import create_telegram_invite_for_user
+        user = update.effective_user
+        invite_id = create_telegram_invite_for_user(user.id, user.username or "", user.first_name or "")
+        deep_link = f"https://t.me/{BOT_USERNAME}?startapp=invite_{invite_id}"
+        share_url = "https://t.me/share/url?url=" + quote(deep_link, safe="") + "&text=" + quote("Join my private Chess Arena game! ♟", safe="")
+        keyboard = InlineKeyboardMarkup([
+            [InlineKeyboardButton("♟ Open Private Game", url=deep_link)],
+            [InlineKeyboardButton("👥 Share Game Link", url=share_url)],
+        ])
+        await update.effective_message.reply_text(
+            "♟ *Private Game Invitation*\n\nA unique game link has been created. You or your friend can set the settings first. Once saved, settings are locked. Share the link to invite one opponent; others can watch after the game starts.",
+            parse_mode="Markdown", reply_markup=keyboard,
+        )
+    except Exception:
+        logger.exception("Could not create private invitation")
+        await update.effective_message.reply_text("Could not create a private game right now. Please try again.")
 
 
 async def invite_friends(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -151,29 +142,35 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
 
 async def inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Return a group-ready card when a user types @SourabhChessBot [anything]."""
-    query = update.inline_query.query.strip().lower()
-    if query and query not in {"game", "chess", "new game", "play"}:
-        # Keep the bot useful and predictable: any non-empty query still returns
-        # the single Chess Arena launch card rather than a fake live match.
-        pass
-
-    private_start_url = f"https://t.me/{BOT_USERNAME}?start=groupgame"
-    result = InlineQueryResultArticle(
-        id="chess-arena-create-game",
-        title="♟ Chess Arena — Create New Game",
-        description="Post a Chess Arena card in this group",
-        input_message_content=InputTextMessageContent(
-            "♟ *Chess Arena Challenge*\n\n"
-            "Create a game and invite your friends to play.\n"
-            "Choose your time control and side after opening Chess Arena.",
-            parse_mode="Markdown",
-        ),
-        reply_markup=InlineKeyboardMarkup(
-            [[InlineKeyboardButton("Enter The Game", url=private_start_url)]]
-        ),
-    )
-    await update.inline_query.answer([result], cache_time=0, is_personal=False)
+    """Create a distinct invitation for each inline card request."""
+    try:
+        from server import create_telegram_invite_for_user
+        user = update.inline_query.from_user
+        invite_id = create_telegram_invite_for_user(user.id, user.username or "", user.first_name or "")
+        deep_link = f"https://t.me/{BOT_USERNAME}?startapp=invite_{invite_id}"
+        share_url = "https://t.me/share/url?url=" + quote(deep_link, safe="") + "&text=" + quote("Join my private Chess Arena game! ♟", safe="")
+        result = InlineQueryResultArticle(
+            id=invite_id,
+            title="♟ Chess Arena — Private Game",
+            description="Unique game link · Invite a player · Unlimited spectators",
+            input_message_content=InputTextMessageContent(
+                "♟ *Chess Arena — Private Game*\n\n"
+                "Create a private match and invite a friend.\n"
+                "The first player to save settings locks them. Two players can play; others can watch and chat.",
+                parse_mode="Markdown",
+            ),
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("▶ Enter The Game", url=deep_link)],
+                [InlineKeyboardButton("↗ Share Game Link", url=share_url)],
+            ]),
+            thumbnail_url=MINI_APP_URL.rstrip("/") + "/chess_preview.png",
+            thumbnail_width=320,
+            thumbnail_height=180,
+        )
+        await update.inline_query.answer([result], cache_time=0, is_personal=True)
+    except Exception:
+        logger.exception("Could not create inline private invitation")
+        await update.inline_query.answer([], cache_time=0, is_personal=True)
 
 
 async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
