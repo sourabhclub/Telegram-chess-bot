@@ -10,8 +10,7 @@ from urllib.parse import quote
 from telegram import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
-    InlineQueryResultArticle,
-    InputTextMessageContent,
+    InlineQueryResultPhoto,
     KeyboardButton,
     ReplyKeyboardMarkup,
     Update,
@@ -106,11 +105,14 @@ async def create_game(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         deep_link = f"https://t.me/{BOT_USERNAME}?startapp=invite_{invite_id}"
         share_url = "https://t.me/share/url?url=" + quote(deep_link, safe="") + "&text=" + quote("Join my private Chess Arena game! ♟", safe="")
         keyboard = InlineKeyboardMarkup([
-            [InlineKeyboardButton("♟ Open Private Game", url=deep_link)],
+            [InlineKeyboardButton("♟ Enter The Game", url=deep_link)],
             [InlineKeyboardButton("👥 Share Game Link", url=share_url)],
         ])
-        await update.effective_message.reply_text(
-            "♟ *Private Game Invitation*\n\nA unique game link has been created. You or your friend can set the settings first. Once saved, settings are locked. Share the link to invite one opponent; others can watch after the game starts.",
+        await update.effective_message.reply_photo(
+            photo="https://raw.githubusercontent.com/sourabhclub/Telegram-chess-bot/main/chess_preview.png",
+            caption=("♟ *Chess Arena — Private Game*\n\n"
+                     "A unique invitation is ready. You or your friend can set the settings first. "
+                     "The first save locks them. One opponent can play; others can watch and chat."),
             parse_mode="Markdown", reply_markup=keyboard,
         )
     except Exception:
@@ -119,20 +121,24 @@ async def create_game(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
 
 async def invite_friends(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    share_url = (
-        "https://t.me/share/url?url=" + quote(MINI_APP_URL, safe="")
-        + "&text=" + quote("Join me on Chess Arena! ♟", safe="")
-    )
-    keyboard = InlineKeyboardMarkup(
-        [
-            [InlineKeyboardButton("👥 Share Chess Arena", url=share_url)],
-            [InlineKeyboardButton("♟ Open Chess Arena", web_app=WebAppInfo(url=MINI_APP_URL))],
-        ]
-    )
-    await update.effective_message.reply_text(
-        "👥 Share Chess Arena with a friend.",
-        reply_markup=keyboard,
-    )
+    try:
+        from server import create_telegram_invite_for_user
+        user = update.effective_user
+        invite_id = create_telegram_invite_for_user(user.id, user.username or "", user.first_name or "")
+        deep_link = f"https://t.me/{BOT_USERNAME}?startapp=invite_{invite_id}"
+        share_url = "https://t.me/share/url?url=" + quote(deep_link, safe="") + "&text=" + quote("Join my private Chess Arena game! ♟", safe="")
+        keyboard = InlineKeyboardMarkup([
+            [InlineKeyboardButton("♟ Enter The Game", url=deep_link)],
+            [InlineKeyboardButton("👥 Share Game Link", url=share_url)],
+        ])
+        await update.effective_message.reply_photo(
+            photo="https://raw.githubusercontent.com/sourabhclub/Telegram-chess-bot/main/chess_preview.png",
+            caption="♟ *Chess Arena — Private Game*\n\nShare this unique invitation with a friend. The first player to save settings locks the match settings.",
+            parse_mode="Markdown", reply_markup=keyboard,
+        )
+    except Exception:
+        logger.exception("Could not create invite link")
+        await update.effective_message.reply_text("Could not create an invitation right now. Please try again.")
 
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -149,23 +155,23 @@ async def inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         invite_id = create_telegram_invite_for_user(user.id, user.username or "", user.first_name or "")
         deep_link = f"https://t.me/{BOT_USERNAME}?startapp=invite_{invite_id}"
         share_url = "https://t.me/share/url?url=" + quote(deep_link, safe="") + "&text=" + quote("Join my private Chess Arena game! ♟", safe="")
-        result = InlineQueryResultArticle(
+        preview_url = "https://raw.githubusercontent.com/sourabhclub/Telegram-chess-bot/main/chess_preview.png"
+        result = InlineQueryResultPhoto(
             id=invite_id,
-            title="♟ Chess Arena — Private Game",
-            description="Unique game link · Invite a player · Unlimited spectators",
-            input_message_content=InputTextMessageContent(
-                "♟ *Chess Arena — Private Game*\n\n"
-                "Create a private match and invite a friend.\n"
-                "The first player to save settings locks them. Two players can play; others can watch and chat.",
-                parse_mode="Markdown",
-            ),
+            photo_url=preview_url,
+            thumbnail_url=preview_url,
+            photo_width=1536,
+            photo_height=864,
+            title="Chess Arena — Private Game",
+            description="Private chess invitation · Invite a player · Spectators welcome",
+            caption=("♟ *Chess Arena — Private Game*\n\n"
+                     "Create a private match and invite a friend. The first player to save settings locks them.\n"
+                     "Two players can play; others can watch and chat."),
+            parse_mode="Markdown",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("▶ Enter The Game", url=deep_link)],
                 [InlineKeyboardButton("↗ Share Game Link", url=share_url)],
             ]),
-            thumbnail_url=MINI_APP_URL.rstrip("/") + "/chess_preview.png",
-            thumbnail_width=320,
-            thumbnail_height=180,
         )
         await update.inline_query.answer([result], cache_time=0, is_personal=True)
     except Exception:
