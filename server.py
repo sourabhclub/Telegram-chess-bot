@@ -1073,3 +1073,8 @@ def create_telegram_invite_for_user(telegram_user_id, username='', first_name=''
         conn.execute('INSERT INTO telegram_invites(invite_id,owner_token,created) VALUES(?,?,?)',
                      (invite_id, token, time.time()))
     return invite_id
+
+
+def create_private_invite(telegram_user_id, username='', first_name=''):
+    """Backward-compatible name used by earlier Telegram bot builds."""
+    return create_telegram_invite_for_user(telegram_user_id, username, first_name)
