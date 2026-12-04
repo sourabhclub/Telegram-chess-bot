@@ -35,6 +35,7 @@ LOBBY = {}         # request_id -> {owner, control, side, rated, created}
 GAMES = {}         # game_id -> in-memory active/finished game
 SESSIONS = {}      # token -> current Socket.IO SID
 SID_TOKENS = {}    # SID -> token
+REMATCH_REQUESTS = {}  # finished_game_id -> set(player tokens)
 def parse_control(control):
     try:
         minutes, increment = str(control).split('+', 1)
@@ -157,9 +158,10 @@ def init_db():
                 conn.execute('ALTER TABLE telegram_invites ADD COLUMN settings_setter TEXT')
 
 
-def ensure_telegram_player(telegram_id, username='', first_name='', avatar=''):
+def ensure_telegram_player(telegram_id, username='', first_name='', avatar='', last_name=''):
     token = 'tg:' + str(telegram_id)
-    label = (username or first_name or ('Player-' + str(telegram_id)[-5:])).strip()[:24]
+    # Display the person's Telegram name; username remains an internal identifier only.
+    label = (' '.join(x for x in (str(first_name or '').strip(), str(last_name or '').strip()) if x) or ('Player-' + str(telegram_id)[-5:])).strip()[:32]
     with db_connect() as conn:
         row = conn.execute('SELECT token FROM players WHERE token=?', (token,)).fetchone()
         if row is None:
@@ -424,9 +426,6 @@ def broadcast_state(game_id, game):
 def finish_game(game_id, game, result):
     if game.get('result') or game.get('saved'):
         return
-    game['result'] = result
-    game['started'] = None
-    game['draw_offer'] = None
     white_token, black_token = game['white_token'], game['black_token']
     white_player, black_player = get_player(white_token), get_player(black_token)
     score = 1.0 if result == '1-0' else 0.0 if result == '0-1' else 0.5
@@ -447,6 +446,11 @@ def finish_game(game_id, game, result):
                       game.get('created_at', time.time()), game['board'].fen(),
                       white_player['rating'] + delta, black_player['rating'] - delta,
                       int(bool(game.get('rated', True)))))
+    # Commit succeeded: now publish terminal state. If DB raises, the game remains
+    # eligible for a later retry instead of being silently marked saved/finished.
+    game['result'] = result
+    game['started'] = None
+    game['draw_offer'] = None
     game['saved'] = True
     delete_active_game(game_id)
     private_game_save(game_id, game)
@@ -805,6 +809,33 @@ def game_chat(data):
         return {'ok': True, 'message': 'Message delivered.'}
 
 
+@socketio.on('request_rematch')
+def request_rematch(data):
+    data = data or {}
+    old_game_id = data.get('game_id')
+    token = SID_TOKENS.get(request.sid)
+    with STATE_LOCK:
+        old = GAMES.get(old_game_id)
+        if not token or not old or token not in (old['white_token'], old['black_token']) or not (old.get('result') or old['board'].is_game_over()):
+            emit('action_error', {'action': 'request_rematch', 'message': 'Rematch is unavailable for this game.'})
+            return
+        requests = REMATCH_REQUESTS.setdefault(old_game_id, set())
+        requests.add(token)
+        other = old['black_token'] if token == old['white_token'] else old['white_token']
+        if other not in requests:
+            socketio.emit('rematch_waiting', {'message': 'Rematch request sent. Waiting for your opponent.'}, to=old_game_id)
+            return
+        sid_a, sid_b = SESSIONS.get(old['white_token']), SESSIONS.get(old['black_token'])
+        if not sid_a or not sid_b:
+            REMATCH_REQUESTS.pop(old_game_id, None)
+            emit('action_error', {'action': 'request_rematch', 'message': 'Both players must be online to rematch.'})
+            return
+        prefs_a = {'control': old.get('control', '10+0'), 'rated': bool(old.get('rated', True)), 'side': 'black'}
+        prefs_b = {'control': old.get('control', '10+0'), 'rated': bool(old.get('rated', True)), 'side': 'white'}
+        REMATCH_REQUESTS.pop(old_game_id, None)
+        start_game(old['white_token'], old['black_token'], prefs_a, prefs_b, sid_a, sid_b)
+
+
 @socketio.on('get_profile')
 def get_profile():
     token = SID_TOKENS.get(request.sid)
@@ -1054,7 +1085,7 @@ def _telegram_user_from_init_data(init_data):
 def telegram_auth():
     try:
         user = _telegram_user_from_init_data((request.get_json(silent=True) or {}).get('initData', ''))
-        token = ensure_telegram_player(user['id'], user.get('username', ''), user.get('first_name', ''), user.get('photo_url', ''))
+        token = ensure_telegram_player(user['id'], user.get('username', ''), user.get('first_name', ''), user.get('photo_url', ''), user.get('last_name', ''))
         session_token = secrets.token_urlsafe(32)
         with db_connect() as conn:
             conn.execute('INSERT INTO telegram_sessions(session_token,player_token,expires) VALUES(?,?,?)',
@@ -1219,8 +1250,8 @@ def join_private_invite(data):
     emit('chat_history', list(game.get('chat', [])))
 
 
-def create_telegram_invite_for_user(telegram_user_id, username='', first_name=''):
-    token = ensure_telegram_player(telegram_user_id, username, first_name)
+def create_telegram_invite_for_user(telegram_user_id, username='', first_name='', last_name=''):
+    token = ensure_telegram_player(telegram_user_id, username, first_name, '', last_name)
     invite_id = secrets.token_urlsafe(12)
     with db_connect() as conn:
         conn.execute('INSERT INTO telegram_invites(invite_id,owner_token,created) VALUES(?,?,?)',
