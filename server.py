@@ -45,10 +45,32 @@ def parse_control(control):
     except (TypeError, ValueError):
         return None
 
+DATABASE_URL = os.environ.get('DATABASE_URL', '').strip()
 DB_PATH = os.environ.get('CHESS_DB', 'chess_data.sqlite3')
+USE_POSTGRES = bool(DATABASE_URL)
+
+
+class PostgresConnection:
+    """Compatibility layer translating existing SQLite qmark parameters for psycopg 3."""
+    def __init__(self, raw):
+        self.raw = raw
+
+    def __enter__(self):
+        self.raw.__enter__()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return self.raw.__exit__(exc_type, exc, tb)
+
+    def execute(self, sql, params=()):
+        return self.raw.execute(sql.replace('?', '%s'), params)
 
 
 def db_connect():
+    if USE_POSTGRES:
+        import psycopg
+        from psycopg.rows import dict_row
+        return PostgresConnection(psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=15))
     conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
     return conn
@@ -56,40 +78,83 @@ def db_connect():
 
 def init_db():
     with db_connect() as conn:
-        conn.execute('''CREATE TABLE IF NOT EXISTS players (
-            token TEXT PRIMARY KEY, username TEXT NOT NULL, rating INTEGER NOT NULL DEFAULT 1200,
-            avatar TEXT DEFAULT '', games INTEGER NOT NULL DEFAULT 0,
-            wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0,
-            draws INTEGER NOT NULL DEFAULT 0)''')
-        conn.execute('''CREATE TABLE IF NOT EXISTS history (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, game_id TEXT, white_token TEXT,
-            black_token TEXT, white_name TEXT, black_name TEXT, result TEXT,
-            pgn TEXT, control TEXT, created REAL)''')
-        conn.execute('''CREATE TABLE IF NOT EXISTS telegram_invites (
-            invite_id TEXT PRIMARY KEY, owner_token TEXT NOT NULL, opponent_token TEXT,
-            settings_json TEXT, settings_setter TEXT, owner_ready INTEGER NOT NULL DEFAULT 0,
-            opponent_ready INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'waiting',
-            game_id TEXT, created REAL NOT NULL)''')
-        conn.execute('''CREATE TABLE IF NOT EXISTS private_game_state (
-            game_id TEXT PRIMARY KEY, invite_id TEXT UNIQUE NOT NULL, state_json TEXT NOT NULL,
-            updated REAL NOT NULL)''')
-        conn.execute('''CREATE TABLE IF NOT EXISTS private_game_chat (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, game_id TEXT NOT NULL, username TEXT NOT NULL,
-            message TEXT NOT NULL, color TEXT, time REAL NOT NULL, avatar TEXT DEFAULT '')''')
-        conn.execute('''CREATE TABLE IF NOT EXISTS telegram_sessions (
-            session_token TEXT PRIMARY KEY, player_token TEXT NOT NULL, expires REAL NOT NULL)''')
-        # Backward-compatible additions for databases created by earlier versions.
-        columns = {row['name'] for row in conn.execute('PRAGMA table_info(history)').fetchall()}
-        for name, definition in (('final_fen', "TEXT DEFAULT ''"), ('white_rating', 'INTEGER DEFAULT 1200'),
-                                 ('black_rating', 'INTEGER DEFAULT 1200'), ('rated', 'INTEGER DEFAULT 1')):
-            if name not in columns:
-                conn.execute(f'ALTER TABLE history ADD COLUMN {name} {definition}')
-        chat_columns = {row['name'] for row in conn.execute('PRAGMA table_info(private_game_chat)').fetchall()}
-        if 'avatar' not in chat_columns:
-            conn.execute("ALTER TABLE private_game_chat ADD COLUMN avatar TEXT DEFAULT ''")
-        invite_columns = {row['name'] for row in conn.execute('PRAGMA table_info(telegram_invites)').fetchall()}
-        if 'settings_setter' not in invite_columns:
-            conn.execute('ALTER TABLE telegram_invites ADD COLUMN settings_setter TEXT')
+        if USE_POSTGRES:
+            statements = [
+                '''CREATE TABLE IF NOT EXISTS players (
+                    token TEXT PRIMARY KEY, username TEXT NOT NULL, rating INTEGER NOT NULL DEFAULT 1200,
+                    avatar TEXT DEFAULT '', games INTEGER NOT NULL DEFAULT 0,
+                    wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0,
+                    draws INTEGER NOT NULL DEFAULT 0)''',
+                '''CREATE TABLE IF NOT EXISTS history (
+                    id BIGSERIAL PRIMARY KEY, game_id TEXT, white_token TEXT, black_token TEXT,
+                    white_name TEXT, black_name TEXT, result TEXT, pgn TEXT, control TEXT, created DOUBLE PRECISION,
+                    final_fen TEXT DEFAULT '', white_rating INTEGER DEFAULT 1200,
+                    black_rating INTEGER DEFAULT 1200, rated INTEGER DEFAULT 1)''',
+                '''CREATE TABLE IF NOT EXISTS telegram_invites (
+                    invite_id TEXT PRIMARY KEY, owner_token TEXT NOT NULL, opponent_token TEXT,
+                    settings_json TEXT, settings_setter TEXT, owner_ready INTEGER NOT NULL DEFAULT 0,
+                    opponent_ready INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'waiting',
+                    game_id TEXT, created DOUBLE PRECISION NOT NULL)''',
+                '''CREATE TABLE IF NOT EXISTS private_game_state (
+                    game_id TEXT PRIMARY KEY, invite_id TEXT UNIQUE NOT NULL, state_json TEXT NOT NULL,
+                    updated DOUBLE PRECISION NOT NULL)''',
+                '''CREATE TABLE IF NOT EXISTS private_game_chat (
+                    id BIGSERIAL PRIMARY KEY, game_id TEXT NOT NULL, username TEXT NOT NULL,
+                    message TEXT NOT NULL, color TEXT, time DOUBLE PRECISION NOT NULL, avatar TEXT DEFAULT '')''',
+                '''CREATE TABLE IF NOT EXISTS telegram_sessions (
+                    session_token TEXT PRIMARY KEY, player_token TEXT NOT NULL, expires DOUBLE PRECISION NOT NULL)''',
+                '''CREATE TABLE IF NOT EXISTS active_games (
+                    game_id TEXT PRIMARY KEY, state_json TEXT NOT NULL, updated DOUBLE PRECISION NOT NULL)'''
+            ]
+            for statement in statements:
+                conn.execute(statement)
+            for statement in (
+                "ALTER TABLE history ADD COLUMN IF NOT EXISTS final_fen TEXT DEFAULT ''",
+                "ALTER TABLE history ADD COLUMN IF NOT EXISTS white_rating INTEGER DEFAULT 1200",
+                "ALTER TABLE history ADD COLUMN IF NOT EXISTS black_rating INTEGER DEFAULT 1200",
+                "ALTER TABLE history ADD COLUMN IF NOT EXISTS rated INTEGER DEFAULT 1",
+                "ALTER TABLE private_game_chat ADD COLUMN IF NOT EXISTS avatar TEXT DEFAULT ''",
+                "ALTER TABLE telegram_invites ADD COLUMN IF NOT EXISTS settings_setter TEXT",
+            ):
+                conn.execute(statement)
+        else:
+            conn.execute('''CREATE TABLE IF NOT EXISTS players (
+                token TEXT PRIMARY KEY, username TEXT NOT NULL, rating INTEGER NOT NULL DEFAULT 1200,
+                avatar TEXT DEFAULT '', games INTEGER NOT NULL DEFAULT 0,
+                wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0,
+                draws INTEGER NOT NULL DEFAULT 0)''')
+            conn.execute('''CREATE TABLE IF NOT EXISTS history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, game_id TEXT, white_token TEXT,
+                black_token TEXT, white_name TEXT, black_name TEXT, result TEXT,
+                pgn TEXT, control TEXT, created REAL, final_fen TEXT DEFAULT '',
+                white_rating INTEGER DEFAULT 1200, black_rating INTEGER DEFAULT 1200,
+                rated INTEGER DEFAULT 1)''')
+            conn.execute('''CREATE TABLE IF NOT EXISTS telegram_invites (
+                invite_id TEXT PRIMARY KEY, owner_token TEXT NOT NULL, opponent_token TEXT,
+                settings_json TEXT, settings_setter TEXT, owner_ready INTEGER NOT NULL DEFAULT 0,
+                opponent_ready INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'waiting',
+                game_id TEXT, created REAL NOT NULL)''')
+            conn.execute('''CREATE TABLE IF NOT EXISTS private_game_state (
+                game_id TEXT PRIMARY KEY, invite_id TEXT UNIQUE NOT NULL, state_json TEXT NOT NULL,
+                updated REAL NOT NULL)''')
+            conn.execute('''CREATE TABLE IF NOT EXISTS private_game_chat (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, game_id TEXT NOT NULL, username TEXT NOT NULL,
+                message TEXT NOT NULL, color TEXT, time REAL NOT NULL, avatar TEXT DEFAULT '')''')
+            conn.execute('''CREATE TABLE IF NOT EXISTS telegram_sessions (
+                session_token TEXT PRIMARY KEY, player_token TEXT NOT NULL, expires REAL NOT NULL)''')
+            conn.execute('''CREATE TABLE IF NOT EXISTS active_games (
+                game_id TEXT PRIMARY KEY, state_json TEXT NOT NULL, updated REAL NOT NULL)''')
+            columns = {row['name'] for row in conn.execute('PRAGMA table_info(history)').fetchall()}
+            for name, definition in (('final_fen', "TEXT DEFAULT ''"), ('white_rating', 'INTEGER DEFAULT 1200'),
+                                     ('black_rating', 'INTEGER DEFAULT 1200'), ('rated', 'INTEGER DEFAULT 1')):
+                if name not in columns:
+                    conn.execute(f'ALTER TABLE history ADD COLUMN {name} {definition}')
+            chat_columns = {row['name'] for row in conn.execute('PRAGMA table_info(private_game_chat)').fetchall()}
+            if 'avatar' not in chat_columns:
+                conn.execute("ALTER TABLE private_game_chat ADD COLUMN avatar TEXT DEFAULT ''")
+            invite_columns = {row['name'] for row in conn.execute('PRAGMA table_info(telegram_invites)').fetchall()}
+            if 'settings_setter' not in invite_columns:
+                conn.execute('ALTER TABLE telegram_invites ADD COLUMN settings_setter TEXT')
 
 
 def ensure_telegram_player(telegram_id, username='', first_name='', avatar=''):
@@ -121,6 +186,59 @@ def invite_row(invite_id):
     return dict(row) if row else None
 
 
+def save_active_game(game_id, game):
+    """Persist all live games (including normal matchmaking) after each state change."""
+    white_time, black_time = clock_values(game)
+    payload = {
+        'moves': [m.uci() for m in game['board'].move_stack],
+        'white_token': game['white_token'], 'black_token': game['black_token'],
+        'white_time': white_time, 'black_time': black_time, 'increment': game['increment'],
+        'control': game['control'], 'rated': bool(game.get('rated', True)),
+        'created_at': game.get('created_at', time.time()), 'result': game.get('result'),
+        'draw_offer': game.get('draw_offer'), 'saved': bool(game.get('saved')),
+        'chat': game.get('chat', []), 'private_invite_id': game.get('private_invite_id')
+    }
+    with db_connect() as conn:
+        conn.execute('INSERT INTO active_games(game_id,state_json,updated) VALUES(?,?,?) '
+                     'ON CONFLICT(game_id) DO UPDATE SET state_json=excluded.state_json,updated=excluded.updated',
+                     (game_id, json.dumps(payload), time.time()))
+
+
+def delete_active_game(game_id):
+    with db_connect() as conn:
+        conn.execute('DELETE FROM active_games WHERE game_id=?', (game_id,))
+
+
+def restore_active_games():
+    try:
+        with db_connect() as conn:
+            rows = conn.execute('SELECT game_id,state_json FROM active_games').fetchall()
+        for row in rows:
+            if row['game_id'] in GAMES:
+                continue
+            data = json.loads(row['state_json'])
+            board = chess.Board()
+            for uci in data.get('moves', []):
+                board.push_uci(uci)
+            game = {
+                'board': board, 'white_token': data['white_token'], 'black_token': data['black_token'],
+                'white_time': float(data.get('white_time', 0)), 'black_time': float(data.get('black_time', 0)),
+                'increment': int(data.get('increment', 0)), 'started': None,
+                'created_at': data.get('created_at', time.time()), 'control': data.get('control', '10+0'),
+                'chat': data.get('chat', []), 'draw_offer': data.get('draw_offer'),
+                'saved': bool(data.get('saved')), 'rated': bool(data.get('rated', True)),
+                'result': data.get('result'), 'private_invite_id': data.get('private_invite_id')
+            }
+            if game.get('private_invite_id'):
+                with db_connect() as conn:
+                    chat_rows = conn.execute('SELECT username,message,color,time,avatar FROM private_game_chat WHERE game_id=? ORDER BY id', (row['game_id'],)).fetchall()
+                if chat_rows:
+                    game['chat'] = [dict(x) for x in chat_rows]
+            GAMES[row['game_id']] = game
+    except Exception:
+        app.logger.exception('Could not restore persistent active games')
+
+
 def private_game_save(game_id, game):
     if not game.get('private_invite_id'):
         return
@@ -143,13 +261,15 @@ def restore_private_games():
         with db_connect() as conn:
             rows = conn.execute('SELECT game_id,state_json FROM private_game_state').fetchall()
         for row in rows:
+            if row['game_id'] in GAMES:
+                continue
             data = json.loads(row['state_json'])
             board = chess.Board()
             for uci in data.get('moves', []):
                 board.push_uci(uci)
             game = {'board': board, 'white_token': data['white_token'], 'black_token': data['black_token'],
                     'white_time': float(data.get('white_time', 0)), 'black_time': float(data.get('black_time', 0)),
-                    'increment': int(data.get('increment', 0)), 'started': time.monotonic() if data.get('started') and not data.get('result') else None,
+                    'increment': int(data.get('increment', 0)), 'started': None,
                     'created_at': data.get('created_at', time.time()), 'control': data.get('control', '10+0'),
                     'chat': data.get('chat', []), 'draw_offer': data.get('draw_offer'), 'saved': bool(data.get('saved')),
                     'rated': bool(data.get('rated', True)), 'result': data.get('result'),
@@ -171,6 +291,7 @@ def invite_row_by_game(game_id):
 
 
 init_db()
+restore_active_games()
 restore_private_games()
 
 
@@ -255,7 +376,7 @@ def game_payload(game_id, game, token=None):
         'control': game.get('control', '5+0'), 'rated': bool(game.get('rated', True)),
         'white_rating': white_player['rating'],
         'black_rating': black_player['rating'],
-        'clock_running': not bool(game.get('result')) and not board.is_game_over(),
+        'clock_running': not bool(game.get('result')) and not board.is_game_over() and game.get('started') is not None,
         'moves': game_moves(game), 'white_moves': white_moves, 'black_moves': black_moves,
         'cancel_allowed': white_moves <= 4 and black_moves <= 4,
         'last_move': board.peek().uci() if board.move_stack else None,
@@ -289,8 +410,15 @@ def make_pgn(game):
 
 
 def broadcast_state(game_id, game):
+    # Deliver the authoritative position first; persistence follows so a slow
+    # database write cannot hold up the opponent's visible move.
+    payload = game_payload(game_id, game)
+    socketio.emit('game_state', payload, to=game_id)
+    if game.get('result') or game['board'].is_game_over():
+        delete_active_game(game_id)
+    else:
+        save_active_game(game_id, game)
     private_game_save(game_id, game)
-    socketio.emit('game_state', game_payload(game_id, game), to=game_id)
 
 
 def finish_game(game_id, game, result):
@@ -320,6 +448,7 @@ def finish_game(game_id, game, result):
                       white_player['rating'] + delta, black_player['rating'] - delta,
                       int(bool(game.get('rated', True)))))
     game['saved'] = True
+    delete_active_game(game_id)
     private_game_save(game_id, game)
     if game.get('private_invite_id'):
         with db_connect() as conn:
@@ -370,6 +499,7 @@ def start_game(token_a, token_b, prefs_a, prefs_b, sid_a, sid_b):
         'rated': bool(prefs_a.get('rated', True)),
     }
     GAMES[game_id] = game
+    save_active_game(game_id, game)
     join_room(game_id, sid=sid_a)
     join_room(game_id, sid=sid_b)
     socketio.emit('match_found', game_payload(game_id, game, token_a), to=sid_a)
@@ -554,6 +684,7 @@ def cancel_game():
             emit('action_error', {'action': 'cancel_game', 'message': 'Cancellation is available only through each player’s first 4 moves.'})
             return
         GAMES.pop(game_id, None)
+        delete_active_game(game_id)
         for player_token in (game['white_token'], game['black_token']):
             player_sid = SESSIONS.get(player_token)
             if player_sid:
@@ -587,6 +718,8 @@ def draw_offer():
             emit('action_error', {'action': 'draw_offer', 'message': 'A draw offer is already pending.'})
             return
         game['draw_offer'] = token
+        save_active_game(game_id, game)
+        private_game_save(game_id, game)
         opponent = game['black_token'] if token == game['white_token'] else game['white_token']
         opponent_sid = SESSIONS.get(opponent)
         emit('draw_offer_sent', {'message': 'Draw offer sent.'})
@@ -622,6 +755,8 @@ def cancel_draw_offer():
             emit('action_error', {'action': 'cancel_draw_offer', 'message': 'No outgoing draw offer to cancel.'})
             return
         game['draw_offer'] = None
+        save_active_game(game_id, game)
+        private_game_save(game_id, game)
         socketio.emit('draw_offer_cancelled', {'message': 'Draw offer cancelled.'}, to=game_id)
 
 
@@ -660,6 +795,7 @@ def game_chat(data):
         entry = {'username': player['username'], 'avatar': player.get('avatar', ''), 'message': message,
                  'color': player_color(game, token), 'time': time.time()}
         game['chat'].append(entry)
+        save_active_game(game_id, game)
         if game.get('private_invite_id'):
             with db_connect() as conn:
                 conn.execute('INSERT INTO private_game_chat(game_id,username,message,color,time,avatar) VALUES(?,?,?,?,?,?)',
@@ -1004,7 +1140,7 @@ def telegram_invite_ready(invite_id):
         return jsonify({'error': 'settings_not_saved'}), 409
     col = 'owner_ready' if view['is_owner'] else 'opponent_ready'
     with db_connect() as conn:
-        conn.execute(f'UPDATE telegram_invites SET {col}=1 WHERE invite_id=? AND status="waiting"', (invite_id,))
+        conn.execute(f"UPDATE telegram_invites SET {col}=1 WHERE invite_id=? AND status='waiting'", (invite_id,))
     updated = invite_row(invite_id)
     return jsonify({'ok': True, 'both_ready': bool(updated['owner_ready'] and updated['opponent_ready']),
                     **_invite_view(updated, token)})
@@ -1048,6 +1184,7 @@ def start_private_invite(data):
             game = GAMES[game_id]
         game['private_invite_id'] = invite_id
         game['chat'] = []
+        save_active_game(game_id, game)
         with db_connect() as conn:
             conn.execute("UPDATE telegram_invites SET status='started',game_id=? WHERE invite_id=?", (game_id, invite_id))
         private_game_save(game_id, game)
