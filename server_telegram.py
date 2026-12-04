@@ -65,17 +65,32 @@ def _valid_configuration() -> bool:
 
 
 async def _initialize_bot() -> None:
-    global bot_application
-    bot_application = build_application()
-    await bot_application.initialize()
-    await bot_application.start()
-    await bot_application.bot.set_webhook(
-        url=PUBLIC_BASE_URL + WEBHOOK_PATH,
-        secret_token=WEBHOOK_SECRET,
-        allowed_updates=Update.ALL_TYPES,
-        drop_pending_updates=False,
-    )
-    logger.info("Telegram webhook registered at %s", PUBLIC_BASE_URL + WEBHOOK_PATH)
+    """Initialize Telegram in the background; mark ready only after all stages succeed."""
+    global bot_application, bot_start_error
+    try:
+        logger.info("Telegram startup: building application")
+        bot_application = build_application()
+
+        logger.info("Telegram startup: initializing application")
+        await bot_application.initialize()
+
+        logger.info("Telegram startup: starting application")
+        await bot_application.start()
+
+        logger.info("Telegram startup: registering webhook")
+        await bot_application.bot.set_webhook(
+            url=PUBLIC_BASE_URL + WEBHOOK_PATH,
+            secret_token=WEBHOOK_SECRET,
+            allowed_updates=Update.ALL_TYPES,
+            drop_pending_updates=False,
+        )
+
+        bot_start_error = None
+        bot_ready.set()
+        logger.info("Telegram bot is READY; webhook registered at %s", PUBLIC_BASE_URL + WEBHOOK_PATH)
+    except Exception as exc:
+        bot_start_error = f"{type(exc).__name__}: {exc}" or type(exc).__name__
+        logger.exception("Telegram bot initialization failed")
 
 
 @app.post(WEBHOOK_PATH)
@@ -162,16 +177,14 @@ def telegram_diagnostics():
 
 
 def main() -> None:
-    global bot_start_error
     if _valid_configuration():
         thread = threading.Thread(target=_run_bot_loop, name="telegram-async-loop", daemon=True)
         thread.start()
-        try:
-            asyncio.run_coroutine_threadsafe(_initialize_bot(), bot_loop).result(timeout=30)
-            bot_ready.set()
-        except Exception as exc:
-            bot_start_error = str(exc)
-            logger.exception("Telegram bot initialization failed")
+
+        # Do not block web-service startup on Telegram network calls.
+        # _initialize_bot() sets bot_ready only after all startup stages succeed.
+        asyncio.run_coroutine_threadsafe(_initialize_bot(), bot_loop)
+        logger.info("Telegram initialization scheduled in background")
     else:
         logger.error("Telegram bot not initialized; chess web server will still start.")
 
