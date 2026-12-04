@@ -378,6 +378,9 @@ def game_payload(game_id, game, token=None):
         'control': game.get('control', '5+0'), 'rated': bool(game.get('rated', True)),
         'white_rating': white_player['rating'],
         'black_rating': black_player['rating'],
+        'rating_delta': game.get('rating_delta', 0),
+        'termination': game.get('termination', 'Checkmate' if board.is_checkmate() else 'Draw' if board.is_game_over() else ''),
+        'created_at': game.get('created_at', time.time()),
         'clock_running': not bool(game.get('result')) and not board.is_game_over() and game.get('started') is not None,
         'moves': game_moves(game), 'white_moves': white_moves, 'black_moves': black_moves,
         'cancel_allowed': white_moves <= 4 and black_moves <= 4,
@@ -449,6 +452,7 @@ def finish_game(game_id, game, result):
     # Commit succeeded: now publish terminal state. If DB raises, the game remains
     # eligible for a later retry instead of being silently marked saved/finished.
     game['result'] = result
+    game['rating_delta'] = delta
     game['started'] = None
     game['draw_offer'] = None
     game['saved'] = True
@@ -471,8 +475,10 @@ def timer_worker():
                     continue
                 white_time, black_time = clock_values(game, now)
                 if white_time <= 0:
+                    game['termination'] = 'Time expired'
                     finish_game(game_id, game, '1/2-1/2' if game['board'].has_insufficient_material(chess.BLACK) else '0-1')
                 elif black_time <= 0:
+                    game['termination'] = 'Time expired'
                     finish_game(game_id, game, '1/2-1/2' if game['board'].has_insufficient_material(chess.WHITE) else '1-0')
 
 
@@ -705,6 +711,7 @@ def resign():
         if not game or game.get('result'):
             emit('action_error', {'action': 'resign', 'message': 'No active game to resign.'})
             return
+        game['termination'] = 'Resignation'
         finish_game(game_id, game, '0-1' if player_color(game, token) == 'white' else '1-0')
         emit('action_confirmed', {'action': 'resign', 'message': 'You resigned.'})
 
@@ -743,6 +750,7 @@ def draw_response(data):
             return
         if (data or {}).get('accept'):
             socketio.emit('draw_accepted', {'message': 'Draw accepted.'}, to=game_id)
+            game['termination'] = 'Draw agreed'
             finish_game(game_id, game, '1/2-1/2')
         else:
             game['draw_offer'] = None
@@ -819,21 +827,38 @@ def request_rematch(data):
         if not token or not old or token not in (old['white_token'], old['black_token']) or not (old.get('result') or old['board'].is_game_over()):
             emit('action_error', {'action': 'request_rematch', 'message': 'Rematch is unavailable for this game.'})
             return
-        requests = REMATCH_REQUESTS.setdefault(old_game_id, set())
-        requests.add(token)
         other = old['black_token'] if token == old['white_token'] else old['white_token']
-        if other not in requests:
-            socketio.emit('rematch_waiting', {'message': 'Rematch request sent. Waiting for your opponent.'}, to=old_game_id)
-            return
-        sid_a, sid_b = SESSIONS.get(old['white_token']), SESSIONS.get(old['black_token'])
-        if not sid_a or not sid_b:
+        REMATCH_REQUESTS[old_game_id] = {'requester': token, 'opponent': other}
+        opponent_sid = SESSIONS.get(other)
+        emit('rematch_waiting', {'message': 'Request sent. Waiting for your opponent.'}, to=request.sid)
+        if opponent_sid:
+            socketio.emit('rematch_offer', {'game_id': old_game_id, 'message': 'Your opponent wants a rematch.'}, to=opponent_sid)
+        else:
+            emit('action_error', {'action': 'request_rematch', 'message': 'Opponent is offline.'}, to=request.sid)
             REMATCH_REQUESTS.pop(old_game_id, None)
-            emit('action_error', {'action': 'request_rematch', 'message': 'Both players must be online to rematch.'})
+
+
+@socketio.on('accept_rematch')
+def accept_rematch(data):
+    data = data or {}
+    old_game_id = data.get('game_id')
+    token = SID_TOKENS.get(request.sid)
+    with STATE_LOCK:
+        old = GAMES.get(old_game_id)
+        pending = REMATCH_REQUESTS.get(old_game_id)
+        if not old or not pending or token != pending.get('opponent'):
+            emit('action_error', {'action': 'accept_rematch', 'message': 'This rematch request is no longer available.'})
+            return
+        sid_requester = SESSIONS.get(pending['requester'])
+        sid_opponent = SESSIONS.get(pending['opponent'])
+        if not sid_requester or not sid_opponent:
+            REMATCH_REQUESTS.pop(old_game_id, None)
+            emit('action_error', {'action': 'accept_rematch', 'message': 'Both players must be online.'})
             return
         prefs_a = {'control': old.get('control', '10+0'), 'rated': bool(old.get('rated', True)), 'side': 'black'}
         prefs_b = {'control': old.get('control', '10+0'), 'rated': bool(old.get('rated', True)), 'side': 'white'}
         REMATCH_REQUESTS.pop(old_game_id, None)
-        start_game(old['white_token'], old['black_token'], prefs_a, prefs_b, sid_a, sid_b)
+        start_game(pending['requester'], pending['opponent'], prefs_a, prefs_b, sid_requester, sid_opponent)
 
 
 @socketio.on('get_profile')
