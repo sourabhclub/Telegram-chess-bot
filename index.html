@@ -539,7 +539,7 @@ const $=id=>document.getElementById(id);
 const statusBox=$('status'),boardBox=$('board'),findBtn=$('findBtn');
 let socket=null,connected=false,registered=false,gameId=null,myColor=null,game=new Chess();
 let selected=null,legalMoves=[],flipped=false,pendingPromotion=null,gameEnded=false,searching=false,pendingMoveFen=null;
-let activeDrag=null,lastDragAt=0,suppressBoardClickUntil=0;
+let activeDrag=null,lastDragAt=0;
 let whiteTime=null,blackTime=null,clockTurn=null,clockRunning=false,lastClockUpdate=Date.now();
 let lastMove=null,notationMoves=[],profile={},chatMessages=[];
 let soundOn=localStorage.getItem('chessSound')!=='off';
@@ -578,7 +578,7 @@ function playEndSound(result){if(!soundOn)return;try{endAudioContext=endAudioCon
 function detectSound(oldFen,data){if(!oldFen||!data.fen||oldFen===data.fen)return;try{const oldGame=new Chess(oldFen),newGame=new Chess(data.fen);const oldBoard=oldGame.board(),newBoard=newGame.board();const oldCount=oldBoard.flat().filter(Boolean).length,newCount=newBoard.flat().filter(Boolean).length;if(data.game_over){playEndSound(data.result);return}if(newCount<oldCount){playSound('capture');return}const changed=[];for(let r=0;r<8;r++)for(let c=0;c<8;c++)if(JSON.stringify(oldBoard[r][c])!==JSON.stringify(newBoard[r][c]))changed.push(oldBoard[r][c]);if(changed.some(p=>p&&p.type==='k')&&changed.length>=4)playCastleSound();else playSound('move')}catch(e){}}
 function pieceImage(piece){const img=document.createElement('img');img.className='piece';const color=piece.color==='w'?'w':'b',type=piece.type.toUpperCase();img.src='https://lichess1.org/assets/piece/cburnett/'+color+type+'.svg';img.alt=color+type;img.onerror=()=>{img.onerror=null;img.src='https://raw.githubusercontent.com/lichess-org/lila/master/public/piece/cburnett/'+color+type+'.svg'};return img}
 function renderBoard(){boardBox.innerHTML='';const files=flipped?'hgfedcba':'abcdefgh',ranks=flipped?[1,2,3,4,5,6,7,8]:[8,7,6,5,4,3,2,1];let checked=null;if(game.in_check()){for(const f of files)for(let r=1;r<=8;r++){const p=game.get(f+r);if(p&&p.type==='k'&&p.color===game.turn())checked=f+r}}
-for(const rank of ranks)for(const file of files){const sq=file+rank,piece=game.get(sq),el=document.createElement('div');el.className='square '+(((file.charCodeAt(0)-97+rank)%2===0)?'light':'dark');if(sq===selected)el.classList.add('selected');if(lastMove&&(sq===lastMove.slice(0,2)||sq===lastMove.slice(2,4)))el.classList.add('last');if(sq===checked)el.classList.add('check');if(legalMoves.some(m=>m.to===sq)){el.classList.add('legal');if(piece)el.classList.add('capture')}if(piece)el.appendChild(pieceImage(piece));el.dataset.square=sq;el.addEventListener('click',()=>{const now=Date.now();if(now<suppressBoardClickUntil||now-lastDragAt<350)return;squareClick(sq)});boardBox.appendChild(el)}updateDetails()}
+for(const rank of ranks)for(const file of files){const sq=file+rank,piece=game.get(sq),el=document.createElement('div');el.className='square '+(((file.charCodeAt(0)-97+rank)%2===0)?'light':'dark');if(sq===selected)el.classList.add('selected');if(lastMove&&(sq===lastMove.slice(0,2)||sq===lastMove.slice(2,4)))el.classList.add('last');if(sq===checked)el.classList.add('check');if(legalMoves.some(m=>m.to===sq)){el.classList.add('legal');if(piece)el.classList.add('capture')}if(piece)el.appendChild(pieceImage(piece));el.dataset.square=sq;el.addEventListener('click',event=>{if(Date.now()-lastDragAt<350)return;const hit=event.target.closest('.square');squareClick((hit&&boardBox.contains(hit)?hit.dataset.square:null)||sq)});boardBox.appendChild(el)}updateDetails()}
 function canStartBoardMove(square){const piece=game.get(square);return !!(piece&&gameId&&myColor&&!spectating&&!gameEnded&&!game.game_over()&&game.turn()===myColor&&piece.color===myColor&&!pendingMoveFen)}
 function boardPointerDown(event){
   if(event.pointerType==='mouse'&&event.button!==0)return;
@@ -624,7 +624,6 @@ function boardPointerUp(event){
     try{boardBox.releasePointerCapture(event.pointerId)}catch(e){}
     activeDrag=null;
     lastDragAt=Date.now();
-    suppressBoardClickUntil=lastDragAt+450;
     const target=document.elementFromPoint(event.clientX,event.clientY);
     const cell=target&&target.closest('.square');
     const to=cell&&boardBox.contains(cell)?cell.dataset.square:null;
@@ -632,10 +631,9 @@ function boardPointerUp(event){
     else{renderBoard();if(to===drag.from){selected=drag.from;legalMoves=game.moves({square:drag.from,verbose:true});renderBoard()}}
     return;
   }
+  // Let the browser's click event handle a tap. Do not set a global
+  // suppression timer here: it would swallow the immediate destination tap.
   activeDrag=null;
-  // A tap is processed immediately here; suppress the synthetic click that follows.
-  suppressBoardClickUntil=Date.now()+450;
-  squareClick(drag.from);
 }
 function boardPointerCancel(){if(!activeDrag)return;activeDrag.ghost?.remove();activeDrag=null;renderBoard()}
 boardBox.addEventListener('pointerdown',boardPointerDown,{passive:false});boardBox.addEventListener('pointermove',boardPointerMove,{passive:false});boardBox.addEventListener('pointerup',boardPointerUp,{passive:false});boardBox.addEventListener('pointercancel',boardPointerCancel);
