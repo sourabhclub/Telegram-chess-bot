@@ -1,0 +1,13 @@
+Chess Arena Stockfish engine notice
+
+Chess Arena loads the unmodified Stockfish.js 19.0.1 Lite single-threaded WebAssembly engine at runtime from jsDelivr:
+https://cdn.jsdelivr.net/npm/stockfish@19.0.1/bin/stockfish-19-lite-single.js
+https://cdn.jsdelivr.net/npm/stockfish@19.0.1/bin/stockfish-19-lite-single.wasm
+
+Upstream source code and build information:
+https://github.com/nmrugg/stockfish.js/tree/v19.0.1
+https://github.com/official-stockfish/Stockfish
+
+The Stockfish engine is distributed under GNU General Public License version 3 (GPL-3.0).
+The Chess Arena integration bridge and surrounding interface code are separate from the engine.
+For the full licence text, see the upstream repository's Copying.txt or https://www.gnu.org/licenses/gpl-3.0.html.
