@@ -422,12 +422,25 @@ body {
 
 
 /* Result dialog: shared by checkmate, resignation, timeout and agreed draw. */
-.result-modal{position:fixed;inset:0;z-index:120;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(13,22,32,.68);backdrop-filter:blur(4px)}
-.result-modal-card{width:min(94vw,390px);padding:24px 20px 18px;border-radius:20px;background:#263545;color:#f3f6f8;border:1px solid #526477;box-shadow:0 18px 48px rgba(0,0,0,.32);text-align:center}
-.result-modal-icon{width:58px;height:58px;margin:0 auto 10px;border-radius:50%;display:grid;place-items:center;background:#354b5d;color:#9bdbb6;font-size:30px;font-weight:900}
-.result-modal-card h2{font-size:25px;margin:4px 0 7px;color:#f5f7f8}.result-modal-card p{margin:0 0 14px;color:#c3ced7;line-height:1.4}
-.result-modal-meta{padding:11px;margin:0 0 14px;border-radius:12px;background:#1e2b38;font-size:13px;line-height:1.6;color:#e5ebef}
-.result-modal-actions{display:grid;gap:8px}.result-modal-actions button{width:100%;margin:0;min-height:46px}.result-modal-actions .secondary{background:#354b5d;color:#edf3f6;border:1px solid #607487}.result-modal-close{margin-top:9px;background:transparent;color:#b8c5cf;min-height:36px}
+.result-modal{position:fixed;inset:0;z-index:120;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(24,35,29,.66);backdrop-filter:blur(5px)}
+.result-modal-card{position:relative;width:min(94vw,560px);max-height:92dvh;overflow:auto;padding:28px 26px 26px;border-radius:28px;background:#fffefa;color:#29352d;border:1px solid #e5e6dc;box-shadow:0 22px 70px rgba(0,0,0,.25);text-align:center}
+.result-modal-kicker{font-size:12px;font-weight:800;letter-spacing:2px;color:#858b7e;margin:2px 34px 18px}
+.result-modal-x{position:absolute;right:18px;top:14px;width:38px;min-width:38px;height:38px;min-height:38px;padding:0;margin:0;background:transparent;color:#70786e;font-size:26px;line-height:1}
+.result-modal-icon{width:72px;height:72px;margin:0 auto 12px;border-radius:23px;display:grid;place-items:center;background:#e9efdf;color:#55774f;font-size:36px;font-weight:900}
+.result-modal-card h2{font-size:clamp(27px,5vw,38px);margin:5px 0 12px;color:#28362c}.result-modal-card p{margin:0 0 18px;color:#70796f;line-height:1.4;font-size:17px}
+.result-reason{display:inline-flex;align-items:center;justify-content:center;margin:0 auto 22px;padding:9px 18px;border-radius:999px;background:#eef1e8;color:#607b59;font-size:14px;font-weight:750;text-transform:capitalize}
+.result-players{display:grid;grid-template-columns:minmax(0,1fr) 42px minmax(0,1fr);align-items:center;gap:8px;padding:20px 14px;margin:0 0 20px;border:1px solid #e1e3d9;border-radius:20px;background:#f7f7f1}
+.result-player{min-width:0;display:flex;flex-direction:column;align-items:center;gap:5px}
+.result-player-avatar{width:64px;height:64px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:#e6eddd;color:#587a51;font-size:28px;font-weight:800}
+.result-player-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.result-player strong{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;color:#29352d}
+.result-player .result-player-rating{font-size:14px;color:#788075;white-space:nowrap}
+.result-vs{font-size:13px;font-weight:800;color:#9a9f94}
+.result-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:17px 0 18px;margin:0 0 18px;border-top:1px solid #e7e8df;border-bottom:1px solid #e7e8df}
+.result-stat strong{display:block;font-size:22px;color:#344b36}.result-stat span{font-size:12px;color:#899084}
+.result-modal-actions{display:grid;gap:9px}.result-modal-actions button{width:100%;margin:0;min-height:54px;border-radius:15px;font-size:16px}.result-modal-actions .secondary{background:#354b5d;color:#f1f5f3;border:1px solid #536879}
+.result-review-soon{background:#fffefa!important;color:#a0a69a!important;border:1px solid #e2e4da!important;cursor:not-allowed;opacity:1}
+@media(max-width:420px){.result-modal-card{padding:24px 18px 20px;border-radius:25px}.result-players{padding:16px 8px;grid-template-columns:minmax(0,1fr) 28px minmax(0,1fr);gap:4px}.result-player-avatar{width:58px;height:58px}.result-player strong{font-size:13px}.result-player .result-player-rating{font-size:12px}.result-stat strong{font-size:20px}}
 .rematch-offer-banner{max-width:620px;margin:10px auto;padding:12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;border:1px solid #8aa58a;border-radius:13px;background:#e8efdf;color:#26332b;font-weight:700;text-align:center}.rematch-offer-banner[hidden]{display:none}.rematch-offer-banner span{flex:1 0 100%}.rematch-offer-banner button{min-height:40px;margin:0;padding:9px 16px}
 
 </style>
@@ -493,16 +506,28 @@ body {
 </div>
 <div id="resultModal" class="result-modal" role="dialog" aria-modal="true" aria-labelledby="resultModalTitle" style="display:none">
  <div class="result-modal-card">
-  <div id="resultModalIcon" class="result-modal-icon">♟</div>
-  <h2 id="resultModalTitle">Game Over</h2>
-  <p id="resultModalSubtitle"></p>
-  <div id="resultModalMeta" class="result-modal-meta"></div>
-  <div class="result-modal-actions">
-   <button id="resultRematchBtn" onclick="requestRematch()">↻ Rematch</button><button id="resultAcceptRematchBtn" onclick="acceptRematch()" style="display:none">✓ Accept Rematch</button>
-   <button class="secondary" onclick="closeResultModal();findMatch()">▶ Find Opponent</button>
-   <button class="secondary" onclick="closeResultModal();openMoves()">▤ Review Moves</button>
+  <div class="result-modal-kicker">CHESS ARENA · MATCH COMPLETE</div>
+  <button class="result-modal-x" aria-label="Close result" onclick="closeResultModal()">×</button>
+  <div id="resultModalIcon" class="result-modal-icon">♛</div>
+  <h2 id="resultModalTitle">You Won!</h2>
+  <p id="resultModalSubtitle">You won the game.</p>
+  <div id="resultModalReason" class="result-reason">Checkmate</div>
+  <div class="result-players">
+   <div class="result-player"><div class="result-player-avatar"><img id="resultMeAvatar" alt="" hidden><span id="resultMeFallback">♙</span></div><strong id="resultMeName">You</strong><span id="resultMeRating" class="result-player-rating">1200 Elo (+0)</span></div>
+   <div class="result-vs">VS</div>
+   <div class="result-player"><div class="result-player-avatar"><img id="resultOpponentAvatar" alt="" hidden><span id="resultOpponentFallback">♞</span></div><strong id="resultOpponentName">Opponent</strong><span id="resultOpponentRating" class="result-player-rating">1200 Elo (+0)</span></div>
   </div>
-  <button class="result-modal-close" onclick="closeResultModal()">Close</button>
+  <div class="result-stats">
+   <div class="result-stat"><strong id="resultMoves">0</strong><span>Moves</span></div>
+   <div class="result-stat"><strong id="resultControl">10+0</strong><span>Time control</span></div>
+   <div class="result-stat"><strong id="resultMode">Rated</strong><span>Mode</span></div>
+  </div>
+  <div class="result-modal-actions">
+   <button id="resultRematchBtn" onclick="requestRematch()">↻ Rematch</button>
+   <button id="resultAcceptRematchBtn" onclick="acceptRematch()" style="display:none">✓ Accept Rematch</button>
+   <button class="secondary" onclick="closeResultModal();findMatch()">▶ Find Opponent</button>
+   <button class="result-review-soon" type="button" disabled>▤ Review Game · Coming soon</button>
+  </div>
  </div>
 </div>
 <div id="drawPrompt"><p id="drawPromptText">Your opponent offered a draw. Do you accept?</p><button onclick="respondDraw(true)">Accept</button><button class="secondary" onclick="respondDraw(false)">Decline</button></div>
@@ -514,7 +539,7 @@ const $=id=>document.getElementById(id);
 const statusBox=$('status'),boardBox=$('board'),findBtn=$('findBtn');
 let socket=null,connected=false,registered=false,gameId=null,myColor=null,game=new Chess();
 let selected=null,legalMoves=[],flipped=false,pendingPromotion=null,gameEnded=false,searching=false,pendingMoveFen=null;
-let activeDrag=null,lastDragAt=0;
+let activeDrag=null,lastDragAt=0,suppressBoardClickUntil=0;
 let whiteTime=null,blackTime=null,clockTurn=null,clockRunning=false,lastClockUpdate=Date.now();
 let lastMove=null,notationMoves=[],profile={},chatMessages=[];
 let soundOn=localStorage.getItem('chessSound')!=='off';
@@ -553,12 +578,65 @@ function playEndSound(result){if(!soundOn)return;try{endAudioContext=endAudioCon
 function detectSound(oldFen,data){if(!oldFen||!data.fen||oldFen===data.fen)return;try{const oldGame=new Chess(oldFen),newGame=new Chess(data.fen);const oldBoard=oldGame.board(),newBoard=newGame.board();const oldCount=oldBoard.flat().filter(Boolean).length,newCount=newBoard.flat().filter(Boolean).length;if(data.game_over){playEndSound(data.result);return}if(newCount<oldCount){playSound('capture');return}const changed=[];for(let r=0;r<8;r++)for(let c=0;c<8;c++)if(JSON.stringify(oldBoard[r][c])!==JSON.stringify(newBoard[r][c]))changed.push(oldBoard[r][c]);if(changed.some(p=>p&&p.type==='k')&&changed.length>=4)playCastleSound();else playSound('move')}catch(e){}}
 function pieceImage(piece){const img=document.createElement('img');img.className='piece';const color=piece.color==='w'?'w':'b',type=piece.type.toUpperCase();img.src='https://lichess1.org/assets/piece/cburnett/'+color+type+'.svg';img.alt=color+type;img.onerror=()=>{img.onerror=null;img.src='https://raw.githubusercontent.com/lichess-org/lila/master/public/piece/cburnett/'+color+type+'.svg'};return img}
 function renderBoard(){boardBox.innerHTML='';const files=flipped?'hgfedcba':'abcdefgh',ranks=flipped?[1,2,3,4,5,6,7,8]:[8,7,6,5,4,3,2,1];let checked=null;if(game.in_check()){for(const f of files)for(let r=1;r<=8;r++){const p=game.get(f+r);if(p&&p.type==='k'&&p.color===game.turn())checked=f+r}}
-for(const rank of ranks)for(const file of files){const sq=file+rank,piece=game.get(sq),el=document.createElement('div');el.className='square '+(((file.charCodeAt(0)-97+rank)%2===0)?'light':'dark');if(sq===selected)el.classList.add('selected');if(lastMove&&(sq===lastMove.slice(0,2)||sq===lastMove.slice(2,4)))el.classList.add('last');if(sq===checked)el.classList.add('check');if(legalMoves.some(m=>m.to===sq)){el.classList.add('legal');if(piece)el.classList.add('capture')}if(piece)el.appendChild(pieceImage(piece));el.dataset.square=sq;el.addEventListener('click',()=>{if(Date.now()-lastDragAt<350)return;squareClick(sq)});boardBox.appendChild(el)}updateDetails()}
+for(const rank of ranks)for(const file of files){const sq=file+rank,piece=game.get(sq),el=document.createElement('div');el.className='square '+(((file.charCodeAt(0)-97+rank)%2===0)?'light':'dark');if(sq===selected)el.classList.add('selected');if(lastMove&&(sq===lastMove.slice(0,2)||sq===lastMove.slice(2,4)))el.classList.add('last');if(sq===checked)el.classList.add('check');if(legalMoves.some(m=>m.to===sq)){el.classList.add('legal');if(piece)el.classList.add('capture')}if(piece)el.appendChild(pieceImage(piece));el.dataset.square=sq;el.addEventListener('click',()=>{const now=Date.now();if(now<suppressBoardClickUntil||now-lastDragAt<350)return;squareClick(sq)});boardBox.appendChild(el)}updateDetails()}
 function canStartBoardMove(square){const piece=game.get(square);return !!(piece&&gameId&&myColor&&!spectating&&!gameEnded&&!game.game_over()&&game.turn()===myColor&&piece.color===myColor&&!pendingMoveFen)}
-function boardPointerDown(event){if(event.pointerType==='mouse'&&event.button!==0)return;const cell=event.target.closest('.square');if(!cell||!boardBox.contains(cell))return;const square=cell.dataset.square;if(!square||!canStartBoardMove(square))return;const piece=game.get(square);const src=cell.querySelector('.piece');if(!src)return;event.preventDefault();selected=square;legalMoves=game.moves({square,verbose:true});activeDrag={pointerId:event.pointerId,from:square,cell};try{boardBox.setPointerCapture(event.pointerId)}catch(e){}cell.classList.add('drag-source');const ghost=src.cloneNode();ghost.id='dragPiece';ghost.className='';document.body.appendChild(ghost);activeDrag.ghost=ghost;moveDragGhost(event);renderBoard();const fresh=boardBox.querySelector('[data-square="'+square+'"]');if(fresh)fresh.classList.add('drag-source')}
+function boardPointerDown(event){
+  if(event.pointerType==='mouse'&&event.button!==0)return;
+  const cell=event.target.closest('.square');
+  if(!cell||!boardBox.contains(cell))return;
+  const square=cell.dataset.square;
+  if(!square||!canStartBoardMove(square))return;
+  const src=cell.querySelector('.piece');
+  if(!src)return;
+  // Do not start a drag on pointer-down. A normal tap is handled on pointer-up,
+  // while a drag starts only after the pointer crosses a small movement threshold.
+  activeDrag={pointerId:event.pointerId,from:square,cell,startX:event.clientX,startY:event.clientY,dragging:false,sourceHTML:src.cloneNode()};
+}
+function startBoardDrag(event){
+  if(!activeDrag||activeDrag.dragging)return;
+  activeDrag.dragging=true;
+  selected=activeDrag.from;
+  legalMoves=game.moves({square:activeDrag.from,verbose:true});
+  try{boardBox.setPointerCapture(event.pointerId)}catch(e){}
+  const ghost=activeDrag.sourceHTML;
+  ghost.id='dragPiece';ghost.className='';
+  document.body.appendChild(ghost);
+  activeDrag.ghost=ghost;
+  activeDrag.cell.classList.add('drag-source');
+  renderBoard();
+  const fresh=boardBox.querySelector('[data-square="'+activeDrag.from+'"]');
+  if(fresh)fresh.classList.add('drag-source');
+}
 function moveDragGhost(event){if(!activeDrag||!activeDrag.ghost)return;activeDrag.ghost.style.left=event.clientX+'px';activeDrag.ghost.style.top=event.clientY+'px'}
-function boardPointerMove(event){if(!activeDrag||event.pointerId!==activeDrag.pointerId)return;event.preventDefault();moveDragGhost(event)}
-function boardPointerUp(event){if(!activeDrag||event.pointerId!==activeDrag.pointerId)return;event.preventDefault();const from=activeDrag.from;const ghost=activeDrag.ghost;if(ghost)ghost.remove();try{boardBox.releasePointerCapture(event.pointerId)}catch(e){}activeDrag=null;lastDragAt=Date.now();const target=document.elementFromPoint(event.clientX,event.clientY);const cell=target&&target.closest('.square');const to=cell&&boardBox.contains(cell)?cell.dataset.square:null;if(to&&to!==from&&legalMoves.some(m=>m.to===to)){squareClick(to)}else{renderBoard();if(to===from){selected=from;legalMoves=game.moves({square:from,verbose:true});renderBoard()}}}
+function boardPointerMove(event){
+  if(!activeDrag||event.pointerId!==activeDrag.pointerId)return;
+  const dx=event.clientX-activeDrag.startX,dy=event.clientY-activeDrag.startY;
+  if(!activeDrag.dragging&&Math.hypot(dx,dy)<8)return;
+  if(!activeDrag.dragging)startBoardDrag(event);
+  if(activeDrag.dragging){event.preventDefault();moveDragGhost(event)}
+}
+function boardPointerUp(event){
+  if(!activeDrag||event.pointerId!==activeDrag.pointerId)return;
+  const drag=activeDrag;
+  if(drag.ghost)drag.ghost.remove();
+  if(drag.dragging){
+    event.preventDefault();
+    try{boardBox.releasePointerCapture(event.pointerId)}catch(e){}
+    activeDrag=null;
+    lastDragAt=Date.now();
+    suppressBoardClickUntil=lastDragAt+450;
+    const target=document.elementFromPoint(event.clientX,event.clientY);
+    const cell=target&&target.closest('.square');
+    const to=cell&&boardBox.contains(cell)?cell.dataset.square:null;
+    if(to&&to!==drag.from&&legalMoves.some(m=>m.to===to)){squareClick(to)}
+    else{renderBoard();if(to===drag.from){selected=drag.from;legalMoves=game.moves({square:drag.from,verbose:true});renderBoard()}}
+    return;
+  }
+  activeDrag=null;
+  // A tap is processed immediately here; suppress the synthetic click that follows.
+  suppressBoardClickUntil=Date.now()+450;
+  squareClick(drag.from);
+}
 function boardPointerCancel(){if(!activeDrag)return;activeDrag.ghost?.remove();activeDrag=null;renderBoard()}
 boardBox.addEventListener('pointerdown',boardPointerDown,{passive:false});boardBox.addEventListener('pointermove',boardPointerMove,{passive:false});boardBox.addEventListener('pointerup',boardPointerUp,{passive:false});boardBox.addEventListener('pointercancel',boardPointerCancel);
 function updateDetails(){$('colorInfo').textContent='Color: '+(myColor==='w'?'White':myColor==='b'?'Black':'—');$('turnInfo').textContent='Turn: '+(game.turn()==='w'?'White':'Black')}
@@ -606,18 +684,30 @@ function showResult(result,data={}){
   const draw=result==='1/2-1/2'||normalized.includes('draw');
   const mySide=myColor==='w'?'white':myColor==='b'?'black':(data.color||'');
   const won=!draw&&((result==='1-0'&&mySide==='white')||(result==='0-1'&&mySide==='black'));
-  const title=draw?'Draw':won?'Victory':'Defeat';
-  const termination=String(data.termination||data.end_reason||data.reason||data.finish_reason||data.ended_by||'').toLowerCase();
-  const reason=termination|| (result==='1/2-1/2'?'Draw agreed':'Game finished');
+  const title=draw?'Draw':won?'You Won!':'You Lost';
+  const termination=String(data.termination||data.end_reason||data.reason||data.finish_reason||data.ended_by||'').trim();
+  const reason=termination|| (draw?'Draw agreed': 'Game finished');
   $('resultModalTitle').textContent=title;
   $('resultModalIcon').textContent=draw?'½':won?'♛':'♟';
   $('resultModalSubtitle').textContent=draw?'The game ended in a draw.':won?'You won the game.':'You lost the game.';
-  const opponent=mySide==='white'?(data.black_name||'Opponent'):(data.white_name||'Opponent');
-  const delta=Number(data.rating_delta||0);
-  const signed=won?'+'+Math.abs(delta):draw?'0':'-'+Math.abs(delta);
+  $('resultModalReason').textContent=reason;
+  const white={name:data.white_name||'White',rating:Number(data.white_rating??1200),avatar:data.white_avatar||''};
+  const black={name:data.black_name||'Black',rating:Number(data.black_rating??1200),avatar:data.black_avatar||''};
+  const me=mySide==='black'?black:white, opponent=mySide==='black'?white:black;
+  const delta=Math.abs(Number(data.rating_delta||0));
+  const meDelta=draw?0:(won?delta:-delta), oppDelta=-meDelta;
+  const ratingText=(rating,d)=>String(rating)+' Elo ('+(d>0?'+':'')+String(d)+')';
+  $('resultMeName').textContent=me.name;$('resultMeRating').textContent=ratingText(me.rating,meDelta);
+  $('resultOpponentName').textContent=opponent.name;$('resultOpponentRating').textContent=ratingText(opponent.rating,oppDelta);
+  function setResultAvatar(imgId,fallbackId,url,name,symbol){const img=$(imgId),fallback=$(fallbackId);img.hidden=true;img.removeAttribute('src');fallback.hidden=false;fallback.textContent=symbol;if(url){img.onload=()=>{img.hidden=false;fallback.hidden=true};img.onerror=()=>{img.hidden=true;fallback.hidden=false};img.src=url}}
+  setResultAvatar('resultMeAvatar','resultMeFallback',me.avatar,me.name,mySide==='black'?'♟':'♙');
+  setResultAvatar('resultOpponentAvatar','resultOpponentFallback',opponent.avatar,opponent.name,mySide==='black'?'♙':'♟');
   const moves=Array.isArray(data.moves)?data.moves.length:notationMoves.length;
-  $('resultModalMeta').textContent=opponent+' · '+(data.control||$('control').value||'')+' · '+moves+' half-moves\n'+reason+' · Rating '+signed;
-  $('resultRematchBtn').style.display=(!spectating&&gameId)?'block':'none';$('resultRematchBtn').disabled=false;$('resultRematchBtn').textContent='↻ Rematch';$('resultAcceptRematchBtn').style.display=incomingRematchGameId?'block':'none';
+  $('resultMoves').textContent=String(moves);
+  $('resultControl').textContent=data.control||$('control').value||'—';
+  $('resultMode').textContent=data.rated===false?'Casual':'Rated';
+  $('resultRematchBtn').style.display=(!spectating&&gameId)?'block':'none';$('resultRematchBtn').disabled=false;$('resultRematchBtn').textContent='↻ Rematch';
+  $('resultAcceptRematchBtn').style.display=incomingRematchGameId?'block':'none';
   $('resultModal').style.display='flex';
   statusBox.classList.add('result-status');setStatus(draw?'Game drawn':won?'You won':'You lost');updateFindButtonState();
 }
