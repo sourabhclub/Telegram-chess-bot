@@ -28,7 +28,7 @@ def add_http_cors_headers(response):
     return response
 
 socketio = SocketIO(app, cors_allowed_origins='*', manage_session=False,
-                    ping_interval=25, ping_timeout=60, async_mode='threading')
+                    ping_interval=25, ping_timeout=30, async_mode='threading')
 
 STATE_LOCK = threading.RLock()
 FINISH_LOCK = threading.RLock()
@@ -525,20 +525,63 @@ def broadcast_state(game_id, game):
         PERSIST_QUEUE.put((game_id, snapshot))
 
 
+def _finish_game_persistence_worker(game_id, game, result):
+    try:
+        finish_game(game_id, game, result)
+    except Exception:
+        app.logger.exception('Could not persist finished game %s', game_id)
+        with FINISH_LOCK:
+            game['_finish_queued'] = False
+            game.pop('_finish_persisting', None)
+
+
+def finish_game_fast(game_id, game, result):
+    '''Notify both players immediately; persist ratings/history off the game event path.'''
+    if game.get('saved') or game.get('_finish_queued'):
+        return
+    game['_finish_queued'] = True
+    game['result'] = result
+    game['started'] = None
+    game['draw_offer'] = None
+
+    # Compute the expected rating delta from the already-cached player records.
+    # This keeps the result popup immediate; the durable transaction follows in a worker.
+    try:
+        white = get_player(game['white_token'])
+        black = get_player(game['black_token'])
+        score = 1.0 if result == '1-0' else 0.0 if result == '0-1' else 0.5
+        expected = 1 / (1 + 10 ** ((black['rating'] - white['rating']) / 400))
+        game['rating_delta'] = round(24 * (score - expected)) if game.get('rated', True) else 0
+    except Exception:
+        game['rating_delta'] = 0
+        app.logger.exception('Could not calculate immediate rating preview for %s', game_id)
+
+    for player_token in (game['white_token'], game['black_token']):
+        player_sid = SESSIONS.get(player_token)
+        if player_sid:
+            payload = game_payload(game_id, game, player_token)
+            payload['game_over'] = True
+            payload['result'] = result
+            socketio.emit('game_finished', payload, to=player_sid)
+
+    # The database transaction, active-game cleanup and final rating refresh happen
+    # asynchronously so a slow Neon round-trip cannot delay the result popup.
+    socketio.start_background_task(_finish_game_persistence_worker, game_id, game, result)
+
+
 def finish_game(game_id, game, result):
-    # A terminal transition can be triggered by a move, resignation, draw acceptance,
-    # or the clock worker. Serialize it so ratings/history are settled exactly once.
+    # Durable completion is serialized independently of the real-time game event path.
     with FINISH_LOCK:
-        if game.get('result') or game.get('saved'):
+        if game.get('saved') or game.get('_finish_persisting'):
             return
+        game['_finish_persisting'] = True
         white_token, black_token = game['white_token'], game['black_token']
         white_player, black_player = get_player(white_token), get_player(black_token)
         score = 1.0 if result == '1-0' else 0.0 if result == '0-1' else 0.5
         expected_white = 1 / (1 + 10 ** ((black_player['rating'] - white_player['rating']) / 400))
         delta = round(24 * (score - expected_white)) if game.get('rated', True) else 0
 
-        # If a prior completion committed but its socket delivery was interrupted,
-        # reuse the saved record rather than incrementing ratings/statistics again.
+        # One transaction prevents duplicate rating/stat updates for a game id.
         with db_connect() as conn:
             existing = conn.execute('SELECT id FROM history WHERE game_id=? LIMIT 1', (game_id,)).fetchone()
             if existing is None:
@@ -555,31 +598,29 @@ def finish_game(game_id, game, result):
                               black_player['username'], result, make_pgn(game), game.get('control', ''),
                               game.get('created_at', time.time()), game['board'].fen(),
                               white_player['rating'] + delta, black_player['rating'] - delta,
-                              int(bool(game.get('rated', True)))))
+                              int(bool(game.get('rated', True)))) )
             else:
-                delta = 0  # Existing history means the rating/statistics transaction already completed.
+                delta = 0
 
-        # Ratings/statistics changed in PostgreSQL; invalidate cached player rows.
         with PLAYER_CACHE_LOCK:
             PLAYER_CACHE.pop(white_token, None)
             PLAYER_CACHE.pop(black_token, None)
 
-        # Commit succeeded. Keep terminal state recoverable and deliver to each player,
-        # not only to the Socket.IO room (a reconnect can have missed room membership).
         game['result'] = result
         game['rating_delta'] = delta
         game['started'] = None
         game['draw_offer'] = None
         game['saved'] = True
+        # Drain older queued snapshots before deleting the active row; otherwise an
+        # earlier queued write could recreate a finished game after this cleanup.
+        PERSIST_QUEUE.join()
         delete_active_game(game_id)
         private_game_save(game_id, game)
         if game.get('private_invite_id'):
             with db_connect() as conn:
                 conn.execute("UPDATE telegram_invites SET status='finished' WHERE invite_id=?", (game['private_invite_id'],))
 
-        # Broadcast the board state to current room members, then send a personalized
-        # terminal payload directly to each currently registered player's SID.
-        broadcast_state(game_id, game)
+        # Send final authoritative rating values after the durable transaction.
         for player_token in (white_token, black_token):
             player_sid = SESSIONS.get(player_token)
             if player_sid:
@@ -600,10 +641,10 @@ def timer_worker():
                 white_time, black_time = clock_values(game, now)
                 if white_time <= 0:
                     game['termination'] = 'Time expired'
-                    finish_game(game_id, game, '1/2-1/2' if game['board'].has_insufficient_material(chess.BLACK) else '0-1')
+                    finish_game_fast(game_id, game, '1/2-1/2' if game['board'].has_insufficient_material(chess.BLACK) else '0-1')
                 elif black_time <= 0:
                     game['termination'] = 'Time expired'
-                    finish_game(game_id, game, '1/2-1/2' if game['board'].has_insufficient_material(chess.WHITE) else '1-0')
+                    finish_game_fast(game_id, game, '1/2-1/2' if game['board'].has_insufficient_material(chess.WHITE) else '1-0')
 
 
 def compatible(a, b):
@@ -720,7 +761,7 @@ def register_player(data):
         emit('session_ready', {'player_token': token, 'profile': profile_data(token)})
         requested_game_id = (data or {}).get('resume_game_id', '')
         game_id, game = game_for_player(token)
-        if game_id and requested_game_id == game_id:
+        if game_id and (not requested_game_id or requested_game_id == game_id):
             join_room(game_id, sid=sid)
             emit('resume_game', game_payload(game_id, game, token))
             emit('chat_history', list(game['chat']))
@@ -790,7 +831,7 @@ def make_move(data):
             return
         white_time, black_time = clock_values(game)
         if (side == 'white' and white_time <= 0) or (side == 'black' and black_time <= 0):
-            finish_game(game_id, game, '0-1' if side == 'white' else '1-0')
+            finish_game_fast(game_id, game, '0-1' if side == 'white' else '1-0')
             return
         expected_turn = chess.WHITE if side == 'white' else chess.BLACK
         if board.turn != expected_turn:
@@ -813,7 +854,7 @@ def make_move(data):
             socketio.emit('draw_offer_cancelled', {'message': 'Draw offer cleared after a move.'}, to=game_id)
         game['started'] = None if board.is_game_over() else time.monotonic()
         if board.is_game_over():
-            finish_game(game_id, game, board.result())
+            finish_game_fast(game_id, game, board.result())
         else:
             broadcast_state(game_id, game)
 
@@ -850,7 +891,7 @@ def resign():
             emit('action_error', {'action': 'resign', 'message': 'No active game to resign.'})
             return
         game['termination'] = 'Resignation'
-        finish_game(game_id, game, '0-1' if player_color(game, token) == 'white' else '1-0')
+        finish_game_fast(game_id, game, '0-1' if player_color(game, token) == 'white' else '1-0')
         emit('action_confirmed', {'action': 'resign', 'message': 'You resigned.'})
 
 
@@ -889,7 +930,7 @@ def draw_response(data):
         if (data or {}).get('accept'):
             socketio.emit('draw_accepted', {'message': 'Draw accepted.'}, to=game_id)
             game['termination'] = 'Draw agreed'
-            finish_game(game_id, game, '1/2-1/2')
+            finish_game_fast(game_id, game, '1/2-1/2')
         else:
             game['draw_offer'] = None
             socketio.emit('draw_declined', {'message': 'Draw offer declined.'}, to=game_id)
@@ -1161,14 +1202,24 @@ def get_current_games():
     if not token:
         emit('current_games_data', [])
         return
-    with db_connect() as conn:
-        rows = conn.execute("SELECT i.invite_id,i.status,i.game_id,g.state_json FROM telegram_invites i JOIN private_game_state g ON g.game_id=i.game_id WHERE i.status='started' AND (i.owner_token=? OR i.opponent_token=?) ORDER BY i.created DESC", (token, token)).fetchall()
-    items=[]
-    for row in rows:
-        state=json.loads(row['state_json'])
-        items.append({'invite_id':row['invite_id'],'game_id':row['game_id'],'status':row['status'],
-                      'white_name':get_player(state['white_token'])['username'],'black_name':get_player(state['black_token'])['username'],
-                      'control':state.get('control'),'rated':state.get('rated',True)})
+    items = []
+    with STATE_LOCK:
+        for game_id, game in list(GAMES.items()):
+            if token not in (game['white_token'], game['black_token']):
+                continue
+            if game.get('result') or game['board'].is_game_over():
+                continue
+            white = get_player(game['white_token'])
+            black = get_player(game['black_token'])
+            items.append({
+                'game_id': game_id,
+                'invite_id': game.get('private_invite_id'),
+                'white_name': white['username'],
+                'black_name': black['username'],
+                'control': game.get('control'),
+                'rated': bool(game.get('rated', True)),
+                'status': 'started',
+            })
     emit('current_games_data', items)
 
 
