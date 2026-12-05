@@ -30,6 +30,7 @@ socketio = SocketIO(app, cors_allowed_origins='*', manage_session=False,
                     ping_interval=25, ping_timeout=60, async_mode='threading')
 
 STATE_LOCK = threading.RLock()
+FINISH_LOCK = threading.RLock()
 WAITING = {}       # token -> {control, side, rated}
 LOBBY = {}         # request_id -> {owner, control, side, rated, created}
 GAMES = {}         # game_id -> in-memory active/finished game
@@ -427,42 +428,62 @@ def broadcast_state(game_id, game):
 
 
 def finish_game(game_id, game, result):
-    if game.get('result') or game.get('saved'):
-        return
-    white_token, black_token = game['white_token'], game['black_token']
-    white_player, black_player = get_player(white_token), get_player(black_token)
-    score = 1.0 if result == '1-0' else 0.0 if result == '0-1' else 0.5
-    expected_white = 1 / (1 + 10 ** ((black_player['rating'] - white_player['rating']) / 400))
-    delta = round(24 * (score - expected_white)) if game.get('rated', True) else 0
-    with db_connect() as conn:
-        conn.execute('''UPDATE players SET games=games+1, wins=wins+?, losses=losses+?,
-                        draws=draws+?, rating=rating+? WHERE token=?''',
-                     (int(score == 1), int(score == 0), int(score == 0.5), delta, white_token))
-        conn.execute('''UPDATE players SET games=games+1, wins=wins+?, losses=losses+?,
-                        draws=draws+?, rating=rating+? WHERE token=?''',
-                     (int(score == 0), int(score == 1), int(score == 0.5), -delta, black_token))
-        conn.execute('''INSERT INTO history(game_id,white_token,black_token,white_name,black_name,
-                        result,pgn,control,created,final_fen,white_rating,black_rating,rated)
-                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-                     (game_id, white_token, black_token, white_player['username'],
-                      black_player['username'], result, make_pgn(game), game.get('control', ''),
-                      game.get('created_at', time.time()), game['board'].fen(),
-                      white_player['rating'] + delta, black_player['rating'] - delta,
-                      int(bool(game.get('rated', True)))))
-    # Commit succeeded: now publish terminal state. If DB raises, the game remains
-    # eligible for a later retry instead of being silently marked saved/finished.
-    game['result'] = result
-    game['rating_delta'] = delta
-    game['started'] = None
-    game['draw_offer'] = None
-    game['saved'] = True
-    delete_active_game(game_id)
-    private_game_save(game_id, game)
-    if game.get('private_invite_id'):
+    # A terminal transition can be triggered by a move, resignation, draw acceptance,
+    # or the clock worker. Serialize it so ratings/history are settled exactly once.
+    with FINISH_LOCK:
+        if game.get('result') or game.get('saved'):
+            return
+        white_token, black_token = game['white_token'], game['black_token']
+        white_player, black_player = get_player(white_token), get_player(black_token)
+        score = 1.0 if result == '1-0' else 0.0 if result == '0-1' else 0.5
+        expected_white = 1 / (1 + 10 ** ((black_player['rating'] - white_player['rating']) / 400))
+        delta = round(24 * (score - expected_white)) if game.get('rated', True) else 0
+
+        # If a prior completion committed but its socket delivery was interrupted,
+        # reuse the saved record rather than incrementing ratings/statistics again.
         with db_connect() as conn:
-            conn.execute("UPDATE telegram_invites SET status='finished' WHERE invite_id=?", (game['private_invite_id'],))
-    broadcast_state(game_id, game)
-    socketio.emit('game_finished', {'result': result}, to=game_id)
+            existing = conn.execute('SELECT id FROM history WHERE game_id=? LIMIT 1', (game_id,)).fetchone()
+            if existing is None:
+                conn.execute('''UPDATE players SET games=games+1, wins=wins+?, losses=losses+?,
+                                draws=draws+?, rating=rating+? WHERE token=?''',
+                             (int(score == 1), int(score == 0), int(score == 0.5), delta, white_token))
+                conn.execute('''UPDATE players SET games=games+1, wins=wins+?, losses=losses+?,
+                                draws=draws+?, rating=rating+? WHERE token=?''',
+                             (int(score == 0), int(score == 1), int(score == 0.5), -delta, black_token))
+                conn.execute('''INSERT INTO history(game_id,white_token,black_token,white_name,black_name,
+                                result,pgn,control,created,final_fen,white_rating,black_rating,rated)
+                                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                             (game_id, white_token, black_token, white_player['username'],
+                              black_player['username'], result, make_pgn(game), game.get('control', ''),
+                              game.get('created_at', time.time()), game['board'].fen(),
+                              white_player['rating'] + delta, black_player['rating'] - delta,
+                              int(bool(game.get('rated', True)))))
+            else:
+                delta = 0  # Existing history means the rating/statistics transaction already completed.
+
+        # Commit succeeded. Keep terminal state recoverable and deliver to each player,
+        # not only to the Socket.IO room (a reconnect can have missed room membership).
+        game['result'] = result
+        game['rating_delta'] = delta
+        game['started'] = None
+        game['draw_offer'] = None
+        game['saved'] = True
+        delete_active_game(game_id)
+        private_game_save(game_id, game)
+        if game.get('private_invite_id'):
+            with db_connect() as conn:
+                conn.execute("UPDATE telegram_invites SET status='finished' WHERE invite_id=?", (game['private_invite_id'],))
+
+        # Broadcast the board state to current room members, then send a personalized
+        # terminal payload directly to each currently registered player's SID.
+        broadcast_state(game_id, game)
+        for player_token in (white_token, black_token):
+            player_sid = SESSIONS.get(player_token)
+            if player_sid:
+                payload = game_payload(game_id, game, player_token)
+                payload['game_over'] = True
+                payload['result'] = result
+                socketio.emit('game_finished', payload, to=player_sid)
 
 
 def timer_worker():
