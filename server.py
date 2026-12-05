@@ -50,6 +50,12 @@ def parse_control(control):
 DATABASE_URL = os.environ.get('DATABASE_URL', '').strip()
 DB_PATH = os.environ.get('CHESS_DB', 'chess_data.sqlite3')
 USE_POSTGRES = bool(DATABASE_URL)
+# Render's ordinary filesystem is ephemeral. Never silently fall back to a local
+# SQLite file in production: that makes player ratings/history appear to reset
+# after a service restart or redeploy. Local development may still use SQLite.
+if os.environ.get('RENDER_EXTERNAL_URL') and not USE_POSTGRES:
+    raise RuntimeError('DATABASE_URL is required on Render. Configure the Neon PostgreSQL connection; refusing ephemeral SQLite storage.')
+app.logger.info('Chess Arena database mode: %s', 'PostgreSQL' if USE_POSTGRES else 'local SQLite (development only)')
 
 
 class PostgresConnection:
@@ -559,7 +565,21 @@ def home():
 
 @app.get('/health')
 def health():
-    return jsonify({'status': 'ok'})
+    try:
+        with db_connect() as conn:
+            players_count = conn.execute('SELECT COUNT(*) AS n FROM players').fetchone()['n']
+            history_count = conn.execute('SELECT COUNT(*) AS n FROM history').fetchone()['n']
+        return jsonify({
+            'status': 'ok',
+            'database': 'postgresql' if USE_POSTGRES else 'sqlite',
+            'persistent_storage': bool(USE_POSTGRES),
+            'players': int(players_count),
+            'saved_games': int(history_count),
+        })
+    except Exception:
+        app.logger.exception('Health check database query failed')
+        return jsonify({'status': 'error', 'database': 'postgresql' if USE_POSTGRES else 'sqlite',
+                        'persistent_storage': bool(USE_POSTGRES), 'database_connected': False}), 503
 
 
 def public_games_list():
@@ -812,30 +832,40 @@ def game_chat(data):
     message = str(data.get('message', '')).strip()[:300]
     if not message:
         return {'ok': False, 'message': 'Type a message first.'}
-    with STATE_LOCK:
-        token = SID_TOKENS.get(sid)
-        game_id = data.get('game_id')
-        game = GAMES.get(game_id)
-        if not game or (game.get('result') and not game.get('private_invite_id')):
-            return {'ok': False, 'message': 'Game chat is unavailable.'}
-        if not token:
-            return {'ok': False, 'message': 'Reconnect to chat.'}
-        if token not in (game['white_token'], game['black_token']):
-            invite = invite_row(game.get('private_invite_id', '')) if game.get('private_invite_id') else None
-            if not invite or invite.get('status') not in ('started', 'finished'):
-                return {'ok': False, 'message': 'Spectator chat is unavailable.'}
-        player = get_player(token)
-        entry = {'username': player['username'], 'avatar': player.get('avatar', ''), 'message': message,
-                 'color': player_color(game, token), 'time': time.time()}
-        game['chat'].append(entry)
-        save_active_game(game_id, game)
-        if game.get('private_invite_id'):
+    try:
+        with STATE_LOCK:
+            token = SID_TOKENS.get(sid)
+            game_id = data.get('game_id')
+            game = GAMES.get(game_id)
+            if not game or (game.get('result') and not game.get('private_invite_id')):
+                return {'ok': False, 'message': 'Game chat is unavailable.'}
+            if not token:
+                return {'ok': False, 'message': 'Reconnect to chat.'}
+            if token not in (game['white_token'], game['black_token']):
+                invite = invite_row(game.get('private_invite_id', '')) if game.get('private_invite_id') else None
+                if not invite or invite.get('status') not in ('started', 'finished'):
+                    return {'ok': False, 'message': 'Spectator chat is unavailable.'}
+            player = get_player(token)
+            entry = {'username': player['username'], 'avatar': player.get('avatar', ''), 'message': message,
+                     'color': player_color(game, token), 'time': time.time()}
+            game['chat'].append(entry)
+            private_invite_id = game.get('private_invite_id')
+
+        # Persist outside STATE_LOCK so a database round-trip cannot block moves,
+        # clock updates, reconnects, or other chat events.
+        if private_invite_id:
             with db_connect() as conn:
                 conn.execute('INSERT INTO private_game_chat(game_id,username,message,color,time,avatar) VALUES(?,?,?,?,?,?)',
                              (game_id, entry['username'], message, entry['color'], entry['time'], entry['avatar']))
             private_game_save(game_id, game)
-        socketio.emit('chat_message', entry, to=game_id)
-        return {'ok': True, 'message': 'Message delivered.'}
+        else:
+            save_active_game(game_id, game)
+
+        socketio.emit('chat_message', entry, to=game_id, skip_sid=sid)
+        return {'ok': True, 'message': 'Message delivered.', 'entry': entry}
+    except Exception:
+        app.logger.exception('Chat message processing failed for game %s', game_id)
+        return {'ok': False, 'message': 'Chat could not be saved. Please retry when connected.'}
 
 
 @socketio.on('request_rematch')
