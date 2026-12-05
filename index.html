@@ -846,7 +846,7 @@ $('privateReadyBtn').addEventListener('click',async()=>{try{const d=await privat
 let botChess=null,botWorker=null,botReady=false,botReadyPromise=null,botEngineChain=Promise.resolve(),botActiveSearch=null;
 let botPending=false,botLevel='beginner',botSide='white',botHuman='w',botTimeBase=300,botIncrement=0,botWhiteLeft=300,botBlackLeft=300,botClockTimer=null,botLastTick=0,botHistory=[],botFinished=null,botSelected=null,botGameVersion=0;
 let analysisResults=[],analysisRecords=[],analysisPositions=[],analysisIndex=0,analysisRunning=false,analysisTab='analysis',analysisAbort=false,analysisContext=null,analysisReturn='home',analysisReturnPanelVisible=false;
-const BOT_WORKER_URL=new URL('./stockfish-worker.js',document.baseURI).href;
+const BOT_WORKER_URL=new URL('./stockfish-worker.js?v=2',document.baseURI).href;
 const BOT_LEVELS={beginner:{elo:1320,depth:4},easy:{elo:1450,depth:6},medium:{elo:1650,depth:8},hard:{elo:1950,depth:10},expert:{elo:2300,depth:12}};
 const BOT_CLASS_ORDER=['Brilliant','Best','Excellent','Good','Inaccuracy','Mistake','Blunder','Missed Win'];
 function botSetStatus(message){const el=$('botStatus');if(el)el.textContent=message}
