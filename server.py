@@ -853,7 +853,7 @@ def request_rematch(data):
         opponent_sid = SESSIONS.get(other)
         emit('rematch_waiting', {'message': 'Request sent. Waiting for your opponent.'}, to=request.sid)
         if opponent_sid:
-            socketio.emit('rematch_offer', {'game_id': old_game_id, 'message': 'Your opponent wants a rematch.'}, to=opponent_sid)
+            socketio.emit('rematch_offer', {'game_id': old_game_id, 'message': get_player(token)['username'] + ' wants a rematch.'}, to=opponent_sid)
         else:
             emit('action_error', {'action': 'request_rematch', 'message': 'Opponent is offline.'}, to=request.sid)
             REMATCH_REQUESTS.pop(old_game_id, None)
