@@ -6,6 +6,7 @@ import secrets
 import sqlite3
 import threading
 import time
+import queue
 from io import StringIO
 
 import chess
@@ -37,6 +38,9 @@ GAMES = {}         # game_id -> in-memory active/finished game
 SESSIONS = {}      # token -> current Socket.IO SID
 SID_TOKENS = {}    # SID -> token
 REMATCH_REQUESTS = {}  # finished_game_id -> set(player tokens)
+PLAYER_CACHE = {}
+PLAYER_CACHE_LOCK = threading.RLock()
+PERSIST_QUEUE = queue.Queue()
 def parse_control(control):
     try:
         minutes, increment = str(control).split('+', 1)
@@ -175,6 +179,8 @@ def ensure_telegram_player(telegram_id, username='', first_name='', avatar='', l
             conn.execute('INSERT INTO players(token,username,rating,avatar) VALUES(?,?,1200,?)', (token, label, str(avatar or '')[:500]))
         elif label or avatar:
             conn.execute('UPDATE players SET username=?, avatar=CASE WHEN ? != ? THEN ? ELSE avatar END WHERE token=?', (label, str(avatar or ''), '', str(avatar or '')[:500], token))
+    with PLAYER_CACHE_LOCK:
+        PLAYER_CACHE.pop(token, None)
     return token
 
 
@@ -211,6 +217,80 @@ def save_active_game(game_id, game):
         conn.execute('INSERT INTO active_games(game_id,state_json,updated) VALUES(?,?,?) '
                      'ON CONFLICT(game_id) DO UPDATE SET state_json=excluded.state_json,updated=excluded.updated',
                      (game_id, json.dumps(payload), time.time()))
+
+
+def active_game_snapshot(game):
+    """Create an immutable JSON-ready snapshot while the game state lock is held."""
+    white_time, black_time = clock_values(game)
+    board = game['board']
+    return {
+        'moves': [move.uci() for move in board.move_stack],
+        'fen': board.fen(),
+        'white_token': game['white_token'],
+        'black_token': game['black_token'],
+        'white_time': white_time,
+        'black_time': black_time,
+        'increment': game['increment'],
+        'control': game.get('control', '5+0'),
+        'rated': bool(game.get('rated', True)),
+        'created_at': game.get('created_at', time.time()),
+        'result': game.get('result'),
+        'draw_offer': game.get('draw_offer'),
+        'saved': bool(game.get('saved')),
+        'chat': list(game.get('chat', [])),
+        'private_invite_id': game.get('private_invite_id'),
+        'started': game.get('started') is not None,
+    }
+
+
+def persist_game_snapshot(game_id, snapshot):
+    """Persist a previously captured state without blocking the Socket.IO move handler."""
+    with db_connect() as conn:
+        conn.execute(
+            'INSERT INTO active_games(game_id,state_json,updated) VALUES(?,?,?) '
+            'ON CONFLICT(game_id) DO UPDATE SET state_json=excluded.state_json,updated=excluded.updated',
+            (game_id, json.dumps(snapshot), time.time())
+        )
+        invite_id = snapshot.get('private_invite_id')
+        if invite_id:
+            private_payload = {
+                'fen': snapshot['fen'],
+                'moves': snapshot['moves'],
+                'white_token': snapshot['white_token'],
+                'black_token': snapshot['black_token'],
+                'white_time': snapshot['white_time'],
+                'black_time': snapshot['black_time'],
+                'increment': snapshot['increment'],
+                'control': snapshot['control'],
+                'rated': snapshot['rated'],
+                'created_at': snapshot['created_at'],
+                'result': snapshot['result'],
+                'started': snapshot['started'],
+                'draw_offer': snapshot['draw_offer'],
+                'saved': snapshot['saved'],
+                'chat': snapshot['chat'],
+            }
+            conn.execute(
+                'INSERT INTO private_game_state(game_id,invite_id,state_json,updated) VALUES(?,?,?,?) '
+                'ON CONFLICT(game_id) DO UPDATE SET state_json=excluded.state_json,updated=excluded.updated',
+                (game_id, invite_id, json.dumps(private_payload), time.time())
+            )
+
+
+def persistence_worker():
+    """Single FIFO writer preserves move order while keeping database I/O off move requests."""
+    while True:
+        try:
+            game_id, snapshot = PERSIST_QUEUE.get(timeout=1)
+        except queue.Empty:
+            socketio.sleep(0.01)
+            continue
+        try:
+            persist_game_snapshot(game_id, snapshot)
+        except Exception:
+            app.logger.exception('Background game persistence failed for %s', game_id)
+        finally:
+            PERSIST_QUEUE.task_done()
 
 
 def delete_active_game(game_id):
@@ -305,13 +385,22 @@ restore_private_games()
 
 
 def get_player(token):
+    # Player identity/rating changes infrequently; cache avoids two PostgreSQL
+    # connections and SELECTs on every move-state broadcast.
+    with PLAYER_CACHE_LOCK:
+        cached = PLAYER_CACHE.get(token)
+        if cached is not None:
+            return dict(cached)
     with db_connect() as conn:
         row = conn.execute('SELECT * FROM players WHERE token=?', (token,)).fetchone()
         if row is None:
             conn.execute('INSERT INTO players(token,username,rating) VALUES(?,?,1200)',
                          (token, 'Player-' + token[-5:].upper()))
             row = conn.execute('SELECT * FROM players WHERE token=?', (token,)).fetchone()
-        return dict(row)
+        player = dict(row)
+    with PLAYER_CACHE_LOCK:
+        PLAYER_CACHE[token] = player
+    return dict(player)
 
 
 def profile_data(token):
@@ -422,15 +511,18 @@ def make_pgn(game):
 
 
 def broadcast_state(game_id, game):
-    # Deliver the authoritative position first; persistence follows so a slow
-    # database write cannot hold up the opponent's visible move.
+    # Capture a consistent snapshot while STATE_LOCK is held, then deliver the
+    # move immediately. A single FIFO background writer persists snapshots in
+    # order; no PostgreSQL round-trip is performed on the move path.
     payload = game_payload(game_id, game)
+    terminal = bool(game.get('result') or game['board'].is_game_over())
+    snapshot = None if terminal else active_game_snapshot(game)
     socketio.emit('game_state', payload, to=game_id)
-    if game.get('result') or game['board'].is_game_over():
+    if terminal:
         delete_active_game(game_id)
+        private_game_save(game_id, game)
     else:
-        save_active_game(game_id, game)
-    private_game_save(game_id, game)
+        PERSIST_QUEUE.put((game_id, snapshot))
 
 
 def finish_game(game_id, game, result):
@@ -466,6 +558,11 @@ def finish_game(game_id, game, result):
                               int(bool(game.get('rated', True)))))
             else:
                 delta = 0  # Existing history means the rating/statistics transaction already completed.
+
+        # Ratings/statistics changed in PostgreSQL; invalidate cached player rows.
+        with PLAYER_CACHE_LOCK:
+            PLAYER_CACHE.pop(white_token, None)
+            PLAYER_CACHE.pop(black_token, None)
 
         # Commit succeeded. Keep terminal state recoverable and deliver to each player,
         # not only to the Socket.IO room (a reconnect can have missed room membership).
@@ -930,6 +1027,8 @@ def set_profile(data):
     if username:
         with db_connect() as conn:
             conn.execute('UPDATE players SET username=?, avatar=? WHERE token=?', (username, avatar, token))
+        with PLAYER_CACHE_LOCK:
+            PLAYER_CACHE.pop(token, None)
     emit('profile_data', profile_data(token))
 
 
@@ -1128,6 +1227,7 @@ def disconnect():
 
 
 socketio.start_background_task(timer_worker)
+socketio.start_background_task(persistence_worker)
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', '5000'))
