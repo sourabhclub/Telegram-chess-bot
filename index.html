@@ -481,7 +481,7 @@ body {
 #botPage .position-review-card{padding:12px}
 #botPage .position-review-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
 #botPage .position-review-heading h3{margin:0;font-size:16px;color:#f0f4f6}
-#botPage .position-review-heading span{font-size:11px;color:var(--bot-muted);text-align:right}
+#botPage .position-review-heading span{font-size:11px;color:var(--bot-muted);text-align:right}#botPage .position-review-tools{display:flex;align-items:center;gap:8px}#botPage .analysis-flip-btn{margin:0;min-height:34px;padding:6px 10px;background:#1b3042;color:#e8eff2;border:1px solid #385064;border-radius:9px;font-size:12px;white-space:nowrap}
 #botPage .analysis-board-stage{position:relative;width:min(100%,560px);margin:0 auto;aspect-ratio:1;overflow:hidden;border:2px solid #b9c5cb;border-radius:4px;background:#769656}
 #botPage #analysisBoard{position:absolute;inset:0;width:100%;height:100%;aspect-ratio:1;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(8,minmax(0,1fr));overflow:hidden;border:0;border-radius:0}
 #botPage #analysisArrowOverlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:visible}
@@ -612,15 +612,16 @@ body {
   <div id="analysisEmpty" class="analysis-empty" style="display:none">No game is ready for analysis yet.<br>Play with Bot, open a completed match from My Games, or upload/paste a PGN above.<br><button type="button" onclick="openBotSetup()">Play with Bot</button><button type="button" class="secondary" onclick="closeBotPage();showMyGames()">Open My Games</button></div>
   <div id="analysisContent" style="display:none">
    <div class="analysis-result-banner"><div class="analysis-result-icon" id="analysisResultIcon">♛</div><div class="analysis-result-copy"><strong id="analysisResultTitle">Game Analysis</strong><span id="analysisResultSub">You vs Stockfish</span></div><div class="analysis-score-pill" id="analysisScore">—</div></div>
-   <div class="analysis-tabs" id="analysisTabs"><button type="button" data-tab="analysis" class="active">Position Review</button><button type="button" data-tab="review">Move Review</button><button type="button" data-tab="accuracy">Accuracy</button><button type="button" data-tab="graph">Graph</button><button type="button" data-tab="pgn">PGN</button></div>
+   <div class="analysis-tabs" id="analysisTabs"><button type="button" data-tab="analysis" class="active">Position Review</button><button type="button" data-tab="accuracy">Accuracy</button><button type="button" data-tab="review">Move Review</button><button type="button" data-tab="graph">Graph</button><button type="button" data-tab="pgn">PGN</button></div>
    <div id="analysisTabAnalysis">
     <div class="analysis-panel-card position-review-card">
-     <div class="position-review-heading"><h3>Position Review</h3><span id="analysisPositionStatus">Starting position</span></div>
+     <div class="position-review-heading"><h3>Position Review</h3><div class="position-review-tools"><span id="analysisPositionStatus">Starting position</span><button type="button" class="analysis-flip-btn" id="analysisFlipBtn" onclick="toggleAnalysisBoardFlip()">⇅ Flip</button></div></div>
      <div class="analysis-board-stage"><div id="analysisBoard" aria-label="Analysis board"></div><svg id="analysisArrowOverlay" viewBox="0 0 800 800" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+     <div class="analysis-move-controls"><button type="button" onclick="analysisGoStart()" aria-label="First position">|◀</button><button type="button" onclick="analysisStep(-1)" aria-label="Previous move">‹</button><button type="button" id="analysisPositionCount" disabled>0 / 0</button><button type="button" onclick="analysisStep(1)" aria-label="Next move">›</button><button type="button" onclick="analysisGoEnd()" aria-label="Last move">▶|</button></div>
      <div class="analysis-arrow-legend"><span><i class="played-key"></i> Played move</span><span><i class="best-key"></i> Engine best move</span></div>
      <div class="analysis-commentary" id="analysisCommentary"><span class="comment-icon">♟</span><p>Run the analysis to review your moves.</p></div>
+     <div class="bot-muted-note" id="analysisStatus">Stockfish analysis is ready.</div>
     </div>
-    <div class="analysis-panel-card"><h3>Evaluation trend</h3><svg id="analysisGraph" class="analysis-graph" viewBox="0 0 600 150" preserveAspectRatio="none" role="img" aria-label="Engine evaluation graph"><line x1="0" y1="75" x2="600" y2="75" stroke="#526779" stroke-dasharray="5 5"/><polyline id="analysisGraphLine" fill="none" stroke="#8eac7e" stroke-width="3" points="0,75 600,75"/><circle id="analysisGraphDot" cx="600" cy="75" r="4" fill="#a6c994"/></svg><div class="bot-muted-note" id="analysisStatus">Stockfish analysis is ready.</div></div>
    </div>
    <div id="analysisTabReview" style="display:none"><div class="analysis-panel-card"><h3>Move-by-move review</h3><div class="analysis-list" id="analysisRows"></div></div></div>
    <div id="analysisTabAccuracy" style="display:none">
@@ -629,7 +630,6 @@ body {
    </div>
    <div id="analysisTabGraph" style="display:none"><div class="analysis-panel-card"><h3>Evaluation graph</h3><svg class="analysis-graph analysis-graph-large" id="analysisGraphLarge" viewBox="0 0 600 230" preserveAspectRatio="none"><line x1="0" y1="115" x2="600" y2="115" stroke="#526779" stroke-dasharray="5 5"/><polyline id="analysisGraphLineLarge" fill="none" stroke="#8eac7e" stroke-width="3" points="0,115 600,115"/></svg><p class="bot-muted-note">Centipawn evaluation from White's perspective. Positive values favour White.</p></div></div>
    <div id="analysisTabPgn" style="display:none"><div class="analysis-panel-card"><h3>Portable Game Notation</h3><div id="analysisPgn" class="analysis-pgn"></div><button type="button" class="bot-analysis-action" onclick="copyBotPgn()">Copy PGN</button></div></div>
-   <div class="analysis-move-controls"><button type="button" onclick="analysisGoStart()" aria-label="First position">|◀</button><button type="button" onclick="analysisStep(-1)" aria-label="Previous move">‹</button><button type="button" id="analysisPositionCount" disabled>0 / 0</button><button type="button" onclick="analysisStep(1)" aria-label="Next move">›</button><button type="button" onclick="analysisGoEnd()" aria-label="Last position">▶|</button></div>
    <div class="bot-muted-note">Engine-based estimates, not official FIDE ratings. Bot matches are temporary and are not stored.</div>
   </div>
   <button id="analysisBackBtn" class="bot-analysis-action" type="button" onclick="analysisBack()">← &nbsp; Back</button>
@@ -907,14 +907,28 @@ $('privateReadyBtn').addEventListener('click',async()=>{try{const d=await privat
 // Independent Stockfish bot mode. Bot play and analysis use a separate chess.js board; multiplayer state is not touched.
 let botChess=null,botWorker=null,botReady=false,botReadyPromise=null,botEngineChain=Promise.resolve(),botActiveSearch=null;
 let botPending=false,botLevel='beginner',botSide='white',botHuman='w',botTimeBase=300,botIncrement=0,botWhiteLeft=300,botBlackLeft=300,botClockTimer=null,botLastTick=0,botHistory=[],botFinished=null,botSelected=null,botLastMove=null,botGameVersion=0;
-let analysisResults=[],analysisRecords=[],analysisPositions=[],analysisIndex=0,analysisRunning=false,analysisTab='analysis',analysisAbort=false,analysisContext=null,analysisReturn='home',analysisReturnPanelVisible=false;
+let analysisResults=[],analysisRecords=[],analysisPositions=[],analysisIndex=0,analysisRunning=false,analysisTab='analysis',analysisAbort=false,analysisContext=null,analysisReturn='home',analysisReturnPanelVisible=false,analysisBoardFlipped=false;
 const BOT_WORKER_URL=new URL('./stockfish-19-lite-single.js?v=3',document.baseURI).href;
-const BOT_LEVELS={beginner:{elo:1320,depth:4},easy:{elo:1450,depth:6},medium:{elo:1650,depth:8},hard:{elo:1950,depth:10},expert:{elo:2300,depth:12}};
+const BOT_LEVELS={beginner:{elo:900,depth:5},easy:{elo:1100,depth:7},medium:{elo:1450,depth:9},hard:{elo:2050,depth:12},expert:{elo:2800,depth:15}};
 const BOT_CLASS_ORDER=['Brilliant','Best','Excellent','Good','Inaccuracy','Mistake','Blunder','Missed Win'];
 function botSetStatus(message){const el=$('botStatus');if(el)el.textContent=message}
 function openBotSetup(){closeDrawer();closePanel();$('botPage').style.display='block';$('botPageTitle').textContent='Play with Bot';$('botSetup').style.display='block';$('botGame').style.display='none';$('analysisView').style.display='none';}
-function openAnalysisPage(){closeDrawer();if(analysisReturn!=='history')closePanel();$('botPage').style.display='block';$('botSetup').style.display='none';$('botGame').style.display='none';$('analysisView').style.display='block';$('botPageTitle').textContent='Game Analysis';if(botChess&&botHistory.length){$('analysisEmpty').style.display='none';$('analysisContent').style.display='block';analysisContext=makeBotAnalysisContext();runBotAnalysis()}else{$('analysisEmpty').style.display='block';$('analysisContent').style.display='none'}}
-function closeBotPage(){stopBotClock();analysisAbort=true;analysisRunning=false;$('botPage').style.display='none';if(analysisReturn==='history'&&analysisReturnPanelVisible){$('panel').style.display='block'}analysisReturnPanelVisible=false;analysisReturn='home'}
+function resetAnalysisSession(clearInput=true){
+ analysisAbort=true;analysisRunning=false;analysisContext=null;analysisResults=[];analysisRecords=[];analysisPositions=[];analysisIndex=0;analysisBoardFlipped=false;analysisTab='analysis';
+ const empty=$('analysisEmpty'),content=$('analysisContent');if(empty)empty.style.display='block';if(content)content.style.display='none';
+ if($('analysisFlipBtn'))$('analysisFlipBtn').textContent='⇅ Flip';
+ if($('analysisPositionCount'))$('analysisPositionCount').textContent='0 / 0';
+ if($('analysisPositionStatus'))$('analysisPositionStatus').textContent='Starting position';
+ if($('analysisStatus'))$('analysisStatus').textContent='Stockfish analysis is ready.';
+ if($('analysisImportStatus'))$('analysisImportStatus').textContent='PGN upload supports games from your phone or pasted notation.';
+ if(clearInput){if($('pgnText'))$('pgnText').value='';if($('pgnFileInput'))$('pgnFileInput').value='';}
+ if($('analysisRows'))$('analysisRows').innerHTML='';
+ if($('analysisArrowOverlay'))$('analysisArrowOverlay').innerHTML='';
+ if($('analysisPgn'))$('analysisPgn').textContent='';
+ if($('analysisTabs'))setAnalysisTab('analysis');
+}
+function openAnalysisPage(){closeDrawer();closePanel();resetAnalysisSession(true);analysisReturn='home';analysisReturnPanelVisible=false;$('botPage').style.display='block';$('botSetup').style.display='none';$('botGame').style.display='none';$('analysisView').style.display='block';$('botPageTitle').textContent='Game Analysis'}
+function closeBotPage(){stopBotClock();resetAnalysisSession(true);$('botPage').style.display='none';if(analysisReturn==='history'&&analysisReturnPanelVisible){$('panel').style.display='block'}analysisReturnPanelVisible=false;analysisReturn='home'}
 function botBack(){if($('analysisView').style.display==='block'){analysisBack();return}closeBotPage()}
 function botSelect(group,attr,value){document.querySelectorAll('#'+group+' button').forEach(b=>{const active=b.dataset[attr]===value;b.classList.toggle('selected',active);const check=b.querySelector('.level-check');if(check)check.textContent=active?'✓':''})}
 document.querySelectorAll('#botLevels button').forEach(b=>b.addEventListener('click',()=>{botLevel=b.dataset.level;botSelect('botLevels','level',botLevel)}));
@@ -969,8 +983,14 @@ function startBotClock(){stopBotClock();botLastTick=Date.now();botClockTimer=set
 function stopBotClock(){if(botClockTimer){clearInterval(botClockTimer);botClockTimer=null}}
 function updateBotClocks(){if(!botChess)return;const opponentColor=botHuman==='w'?'b':'w';$('botOpponentClock').textContent=fmtBotTime(opponentColor==='w'?botWhiteLeft:botBlackLeft);$('botHumanClock').textContent=fmtBotTime(botHuman==='w'?botWhiteLeft:botBlackLeft);$('botOpponentClock').classList.toggle('active',!botFinished&&botChess.turn()===opponentColor);$('botHumanClock').classList.toggle('active',!botFinished&&botChess.turn()===botHuman)}
 function returnToBotGame(){if(!botChess){openBotSetup();return}analysisAbort=true;analysisRunning=false;$('analysisView').style.display='none';$('botGame').style.display='block';$('botPageTitle').textContent='Play with Bot';if(!botFinished){botLastTick=Date.now();if(!botClockTimer)startBotClock()}}
-function openGameAnalysis(){if(botPending){botSetStatus('Wait for Stockfish to finish its move, then open analysis.');return}analysisReturn=($('botPage').style.display==='block'&&$('botGame').style.display==='block')?'bot':'home';analysisReturnPanelVisible=false;analysisContext=null;openAnalysisPage()}
-function analysisBack(){if(analysisReturn==='bot'){returnToBotGame();return}closeBotPage()}
+function openGameAnalysis(){
+ if(botPending){botSetStatus('Wait for Stockfish to finish its move, then open analysis.');return}
+ const fromActiveBotGame=$('botPage').style.display==='block'&&$('botGame').style.display==='block'&&!!botChess&&botHistory.length>0;
+ const currentBotContext=fromActiveBotGame?makeBotAnalysisContext():null;
+ openAnalysisPage();
+ if(currentBotContext){analysisContext=currentBotContext;$('analysisEmpty').style.display='none';$('analysisContent').style.display='block';runBotAnalysis();}
+}
+function analysisBack(){resetAnalysisSession(true);analysisReturn='home';analysisReturnPanelVisible=false;$('analysisView').style.display='block';$('analysisContent').style.display='none';$('analysisEmpty').style.display='block';$('botPageTitle').textContent='Game Analysis'}
 function setAnalysisTab(tab){analysisTab=tab;document.querySelectorAll('#analysisTabs button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));['analysis','review','accuracy','graph','pgn'].forEach(name=>{const el=$('analysisTab'+name[0].toUpperCase()+name.slice(1));if(el)el.style.display=name===tab?'block':'none'})}
 document.querySelectorAll('#analysisTabs button').forEach(b=>b.addEventListener('click',()=>setAnalysisTab(b.dataset.tab)));
 function botUci(move){return move.from+move.to+(move.promotion||'')}
@@ -1027,7 +1047,9 @@ function renderBotAnalysis(evals){
  let pgn=context.pgn||'';if(!pgn){const pgnMoves=context.moves.map(m=>m.san);for(let i=0;i<pgnMoves.length;i++){if(i%2===0)pgn+=(Math.floor(i/2)+1)+'. ';pgn+=pgnMoves[i]+' ';}pgn+=(result==='*'?'*':result)}$('analysisPgn').textContent=pgn;
  analysisIndex=context.moves.length;renderAnalysisPosition();$('analysisEmpty').style.display='none';$('analysisContent').style.display='block';
 }
-function squareCenterForUci(uci){if(!uci||uci.length<4)return null;const file=uci.charCodeAt(0)-97,rank=Number(uci[1]),toFile=uci.charCodeAt(2)-97,toRank=Number(uci[3]);if(file<0||file>7||toFile<0||toFile>7||rank<1||rank>8||toRank<1||toRank>8)return null;return{x1:(file+.5)*100,y1:(8-rank+.5)*100,x2:(toFile+.5)*100,y2:(8-toRank+.5)*100}}
+function analysisSquarePoint(file,rank){return{x:(analysisBoardFlipped?7-file:file)+.5,y:(analysisBoardFlipped?rank-1:8-rank)+.5}}
+function squareCenterForUci(uci){if(!uci||uci.length<4)return null;const file=uci.charCodeAt(0)-97,rank=Number(uci[1]),toFile=uci.charCodeAt(2)-97,toRank=Number(uci[3]);if(file<0||file>7||toFile<0||toFile>7||rank<1||rank>8||toRank<1||toRank>8)return null;const a=analysisSquarePoint(file,rank),b=analysisSquarePoint(toFile,toRank);return{x1:a.x*100,y1:a.y*100,x2:b.x*100,y2:b.y*100}}
+function toggleAnalysisBoardFlip(){analysisBoardFlipped=!analysisBoardFlipped;renderAnalysisPosition();$('analysisFlipBtn').textContent=analysisBoardFlipped?'⇅ White view':'⇅ Flip'}
 function drawAnalysisArrows(record){const svg=$('analysisArrowOverlay');svg.innerHTML='';if(!record)return;const ns='http://www.w3.org/2000/svg';const defs=document.createElementNS(ns,'defs');[['playedMarker','#f4ca52'],['bestMarker','#25d08a']].forEach(([id,color])=>{const marker=document.createElementNS(ns,'marker');marker.setAttribute('id',id);marker.setAttribute('viewBox','0 0 10 10');marker.setAttribute('refX','8');marker.setAttribute('refY','5');marker.setAttribute('markerWidth','7');marker.setAttribute('markerHeight','7');marker.setAttribute('orient','auto-start-reverse');const path=document.createElementNS(ns,'path');path.setAttribute('d','M 0 0 L 10 5 L 0 10 z');path.setAttribute('fill',color);marker.appendChild(path);defs.appendChild(marker)});svg.appendChild(defs);
  const add=(uci,cls,marker)=>{const c=squareCenterForUci(uci);if(!c)return;const line=document.createElementNS(ns,'line');line.setAttribute('x1',c.x1);line.setAttribute('y1',c.y1);line.setAttribute('x2',c.x2);line.setAttribute('y2',c.y2);line.setAttribute('class',cls);line.setAttribute('marker-end','url(#'+marker+')');svg.appendChild(line)};
  add(record.uci,'played-arrow','playedMarker');if(record.bestMove&&record.bestMove!=='(none)'&&record.bestMove!==record.uci)add(record.bestMove,'best-arrow','bestMarker');
@@ -1037,7 +1059,7 @@ function renderAnalysisPosition(){
  const board=analysisPositions[analysisIndex],el=$('analysisBoard');el.innerHTML='';let checkedSquare=null;
  if(board.in_check()){const side=board.turn();for(let rank=1;rank<=8;rank++)for(const file of 'abcdefgh'){const sq=file+rank,p=board.get(sq);if(p&&p.type==='k'&&p.color===side)checkedSquare=sq}}
  const record=analysisRecords[analysisIndex-1];
- for(let rank=8;rank>=1;rank--)for(const file of 'abcdefgh'){const sq=file+rank,node=document.createElement('div');node.className='square '+(((file.charCodeAt(0)-97+rank)%2===0)?'light':'dark');if(record&&(sq===record.uci.slice(0,2)||sq===record.uci.slice(2,4)))node.classList.add('last');if(sq===checkedSquare)node.classList.add('check');const piece=board.get(sq);if(piece)node.appendChild(pieceImage(piece));el.appendChild(node)}
+ const ranks=analysisBoardFlipped?[1,2,3,4,5,6,7,8]:[8,7,6,5,4,3,2,1],files=analysisBoardFlipped?'hgfedcba':'abcdefgh';for(const rank of ranks)for(const file of files){const sq=file+rank,node=document.createElement('div');node.className='square '+(((file.charCodeAt(0)-97+rank)%2===0)?'light':'dark');if(record&&(sq===record.uci.slice(0,2)||sq===record.uci.slice(2,4)))node.classList.add('last');if(sq===checkedSquare)node.classList.add('check');const piece=board.get(sq);if(piece)node.appendChild(pieceImage(piece));el.appendChild(node)}
  $('analysisPositionCount').textContent=analysisIndex+' / '+(analysisPositions.length-1);$('analysisPositionCount').disabled=true;
  $('analysisPositionStatus').textContent=record?(record.number+(record.color==='w'?'. ':'... ')+record.san+' · '+record.label):'Starting position';drawAnalysisArrows(record);
  const commentary=$('analysisCommentary');commentary.innerHTML='';const icon=document.createElement('span');icon.className='comment-icon';icon.textContent=!record?'♟':record.label==='Brilliant'?'✦':record.label==='Best'?'★':record.label==='Blunder'?'✕':'♟';
