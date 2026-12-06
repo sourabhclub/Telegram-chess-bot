@@ -926,8 +926,6 @@ function resetAnalysisSession(clearInput=true){
  if($('analysisArrowOverlay'))$('analysisArrowOverlay').innerHTML='';
  if($('analysisPgn'))$('analysisPgn').textContent='';
  if($('analysisTabs'))setAnalysisTab('analysis');
- // Keep a real starting-position board ready even before a game is selected.
- if($('analysisBoard'))renderAnalysisPosition();
 }
 function openAnalysisPage(){closeDrawer();closePanel();resetAnalysisSession(true);analysisReturn='home';analysisReturnPanelVisible=false;$('botPage').style.display='block';$('botSetup').style.display='none';$('botGame').style.display='none';$('analysisView').style.display='block';$('botPageTitle').textContent='Game Analysis'}
 function closeBotPage(){stopBotClock();resetAnalysisSession(true);$('botPage').style.display='none';if(analysisReturn==='history'&&analysisReturnPanelVisible){$('panel').style.display='block'}analysisReturnPanelVisible=false;analysisReturn='home'}
@@ -938,17 +936,17 @@ document.querySelectorAll('#botSides button').forEach(b=>b.addEventListener('cli
 function ensureBotEngine(){
  if(botReady)return Promise.resolve();if(botReadyPromise)return botReadyPromise;
  botReadyPromise=new Promise((resolve,reject)=>{
-  let settled=false;const timer=setTimeout(()=>{if(!settled){settled=true;botReady=false;botReadyPromise=null;botActiveSearch=null;if(botWorker){try{botWorker.terminate()}catch(_){}botWorker=null}reject(new Error('Stockfish did not send UCI ready messages. Check that stockfish-19-lite-single.js and stockfish-19-lite-single.wasm are in the repository root, then retry.'))}},30000);
+  let settled=false,gotUciOk=false;const timer=setTimeout(()=>{if(!settled){settled=true;botReady=false;botReadyPromise=null;if(botWorker){botWorker.terminate();botWorker=null}reject(new Error('Stockfish initialization timed out after 90 seconds. The worker or WASM did not complete the UCI handshake. Retry once the page has fully loaded.'))}},90000);
   try{botWorker=new Worker(BOT_WORKER_URL,{name:'ChessArenaStockfish'});}catch(err){clearTimeout(timer);botReadyPromise=null;reject(new Error('Could not start Stockfish worker: '+err.message));return}
   botWorker.onmessage=event=>{
    const line=String(event.data??'').trim();
-   if(line==='uciok'){botWorker.postMessage('setoption name Threads value 1');botWorker.postMessage('setoption name Hash value 32');botWorker.postMessage('isready');return}
-   if(line==='readyok'&&!botReady){botReady=true;botReadyPromise=null;if(!settled){settled=true;clearTimeout(timer);resolve()}return}
+   if(line==='uciok'&&!gotUciOk){gotUciOk=true;botWorker.postMessage('setoption name Threads value 1');botWorker.postMessage('setoption name Hash value 32');botWorker.postMessage('isready');return}
+   if(line==='readyok'&&gotUciOk&&!botReady){botReady=true;if(!settled){settled=true;clearTimeout(timer);botReadyPromise=null;resolve()}return}
    if(line.startsWith('info ')&&botActiveSearch){const depthMatch=line.match(/\bdepth (\d+)/),scoreMatch=line.match(/\bscore (cp|mate) (-?\d+)/);if(depthMatch&&Number(depthMatch[1])>=(botActiveSearch.depthSeen||0)){botActiveSearch.depthSeen=Number(depthMatch[1]);if(scoreMatch)botActiveSearch.score={type:scoreMatch[1],value:Number(scoreMatch[2])};const pv=line.match(/\bpv ((?:[a-h][1-8]){2}[qrbn]?)/);if(pv)botActiveSearch.pv=pv[1]}return}
    if(line.startsWith('bestmove ')&&botActiveSearch){const job=botActiveSearch;botActiveSearch=null;const parts=line.split(/\s+/);job.resolve({bestmove:parts[1],ponder:parts[3]||null,score:job.score||{type:'cp',value:0},pv:job.pv||parts[1]});return}
    if(line.startsWith('bestmove ')&&botPending){botPending=false}
   };
-  botWorker.onerror=event=>{const message=event.message||'Stockfish worker failed to load.';botReady=false;botReadyPromise=null;botActiveSearch=null;const failedWorker=botWorker;botWorker=null;if(failedWorker){try{failedWorker.terminate()}catch(_){}}if(!settled){settled=true;clearTimeout(timer);reject(new Error(message))}};
+  botWorker.onerror=event=>{const message=event.message||'Stockfish worker failed to load.';botReady=false;if(botWorker){botWorker.terminate();botWorker=null}if(!settled){settled=true;clearTimeout(timer);botReadyPromise=null;reject(new Error('Stockfish worker error: '+message))}if(botActiveSearch){botActiveSearch.reject(new Error(message));botActiveSearch=null}};
   botWorker.postMessage('uci');
  });
  return botReadyPromise;
@@ -990,20 +988,9 @@ function openGameAnalysis(){
  const fromActiveBotGame=$('botPage').style.display==='block'&&$('botGame').style.display==='block'&&!!botChess&&botHistory.length>0;
  const currentBotContext=fromActiveBotGame?makeBotAnalysisContext():null;
  openAnalysisPage();
- if(currentBotContext){analysisReturn='bot';analysisContext=currentBotContext;$('analysisEmpty').style.display='none';$('analysisContent').style.display='block';$('analysisBackBtn').textContent='←  Back to Game';runBotAnalysis();}
- else {$('analysisEmpty').style.display='block';$('analysisContent').style.display='none';}
+ if(currentBotContext){analysisContext=currentBotContext;$('analysisEmpty').style.display='none';$('analysisContent').style.display='block';runBotAnalysis();}
 }
-function analysisBack(){
- const destination=analysisReturn;
- resetAnalysisSession(true);
- analysisReturn='home';analysisReturnPanelVisible=false;
- if(destination==='bot'&&botChess){
-  $('analysisView').style.display='none';$('botGame').style.display='block';$('botPageTitle').textContent='Play with Bot';
-  if(!botFinished&&!botClockTimer)startBotClock();
-  return;
- }
- $('analysisView').style.display='block';$('analysisContent').style.display='none';$('analysisEmpty').style.display='block';$('botPageTitle').textContent='Game Analysis';
-}
+function analysisBack(){resetAnalysisSession(true);analysisReturn='home';analysisReturnPanelVisible=false;$('analysisView').style.display='block';$('analysisContent').style.display='none';$('analysisEmpty').style.display='block';$('botPageTitle').textContent='Game Analysis'}
 function setAnalysisTab(tab){analysisTab=tab;document.querySelectorAll('#analysisTabs button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));['analysis','review','accuracy','graph','pgn'].forEach(name=>{const el=$('analysisTab'+name[0].toUpperCase()+name.slice(1));if(el)el.style.display=name===tab?'block':'none'})}
 document.querySelectorAll('#analysisTabs button').forEach(b=>b.addEventListener('click',()=>setAnalysisTab(b.dataset.tab)));
 function botUci(move){return move.from+move.to+(move.promotion||'')}
