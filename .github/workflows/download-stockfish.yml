@@ -3,34 +3,28 @@ name: Download Stockfish Engine
 on:
   workflow_dispatch:
 
-  permissions:
-    contents: write
+permissions:
+  contents: write
 
-    jobs:
-      download:
-          runs-on: ubuntu-latest
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-              steps:
-                    - name: Checkout repository
-                            uses: actions/checkout@v4
+      - name: Download Stockfish
+        run: |
+          BASE="https://github.com/nmrugg/stockfish.js/releases/download/v19.0.1"
+          curl -fL "$BASE/stockfish-19-lite-single.js" -o stockfish-19-lite-single.js
+          curl -fL "$BASE/stockfish-19-lite-single.wasm" -o stockfish-19-lite-single.wasm
+          test -s stockfish-19-lite-single.js
+          test -s stockfish-19-lite-single.wasm
 
-                                  - name: Download Stockfish 19.0.1
-                                          run: |
-                                                    BASE="https://github.com/nmrugg/stockfish.js/releases/download/v19.0.1"
-
-                                                              curl -fL "$BASE/stockfish-19-lite-single.js" \
-                                                                          -o stockfish-19-lite-single.js
-
-                                                                                    curl -fL "$BASE/stockfish-19-lite-single.wasm" \
-                                                                                                -o stockfish-19-lite-single.wasm
-
-                                                                                                          test -s stockfish-19-lite-single.js
-                                                                                                                    test -s stockfish-19-lite-single.wasm
-
-                                                                                                                          - name: Commit engine files
-                                                                                                                                  run: |
-                                                                                                                                            git config user.name "github-actions[bot]"
-                                                                                                                                                      git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-                                                                                                                                                                git add stockfish-19-lite-single.js stockfish-19-lite-single.wasm
-                                                                                                                                                                          git commit -m "Add local Stockfish engine" || exit 0
-                                                                                                                                                                                    git push
+      - name: Commit engine files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add stockfish-19-lite-single.js stockfish-19-lite-single.wasm
+          git commit -m "Add local Stockfish engine" || exit 0
+          git push
