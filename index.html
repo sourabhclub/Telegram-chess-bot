@@ -1015,67 +1015,57 @@ async function analyseLatestFinishedGame(){
  startSavedGameAnalysis({...latestFinishedAnalysisMeta,pgn});
 }
 async function runBotAnalysis(){
- const context=analysisContext||makeBotAnalysisContext();
- analysisContext=context;
- if(!context.moves?.length){$('analysisEmpty').style.display='block';$('analysisContent').style.display='none';return}
+ const context=analysisContext||makeBotAnalysisContext();analysisContext=context;
+ if(!context.moves||!context.moves.length){$('analysisEmpty').style.display='block';$('analysisContent').style.display='none';$('analysisImportStatus').textContent='No legal moves were found in this game.';return}
  if(analysisRunning)return;
- const runId=++analysisRunId;
- analysisRunning=true;analysisAbort=false;botLastTick=Date.now();
- analysisResults=[];analysisRecords=[];analysisPositions=[];
- setAnalysisTab('analysis');
- $('analysisStatus').textContent='Preparing game positions…';
- $('analysisRows').innerHTML='';
- $('analysisGraphLine').setAttribute('points','0,75 600,75');
- $('analysisGraphLineLarge').setAttribute('points','0,115 600,115');
- $('analysisResultTitle').textContent='Analysis in progress';
- $('analysisScore').textContent='…';
- $('analysisBackBtn').textContent=analysisReturn==='bot'?'←  Back to Game':analysisReturn==='history'?'←  Back to Replay':'←  Back';
+ const runId=++analysisRunId;analysisRunning=true;analysisAbort=false;botLastTick=Date.now();analysisResults=[];analysisRecords=[];analysisPositions=[];analysisIndex=0;
+ setAnalysisTab('analysis');$('analysisRows').innerHTML='';$('analysisGraphLine').setAttribute('points','0,75 600,75');$('analysisGraphLineLarge').setAttribute('points','0,115 600,115');$('analysisResultTitle').textContent='Analysis in progress';$('analysisScore').textContent='…';$('analysisBackBtn').textContent=analysisReturn==='bot'?'←  Back to Game':analysisReturn==='history'?'←  Back to Replay':'←  Back';
+ $('analysisStatus').textContent='Preparing game positions…';$('analysisPositionCount').textContent='0 / '+context.moves.length;
  try{
-  // Build the complete move timeline before waiting for Stockfish. This keeps
-  // the board and move counter usable even while the engine is initializing.
+  // Build and render the complete move timeline before waiting for Stockfish.
+  // This keeps the board and move controls usable even while the engine initializes.
   const replay=context.startFen?new Chess(context.startFen):new Chess();
-  analysisPositions=[new Chess(replay.fen())];
+  if(context.startFen&&!replay.fen())throw new Error('The PGN starting FEN is invalid.');
+  const positions=[new Chess(replay.fen())];
   for(let i=0;i<context.moves.length;i++){
+   if(analysisAbort||runId!==analysisRunId)return;
    const m=context.moves[i];
    const played=replay.move({from:m.from,to:m.to,promotion:m.promotion||'q'});
-   if(!played)throw new Error('PGN contains an illegal move at ply '+(i+1)+'.');
-   analysisPositions.push(new Chess(replay.fen()));
+   if(!played)throw new Error('PGN contains an illegal move at ply '+(i+1)+'. Check the PGN starting position and notation.');
+   positions.push(new Chess(replay.fen()));
   }
-  analysisIndex=analysisPositions.length-1;
-  renderAnalysisPosition();
-  $('analysisStatus').textContent='Loading Stockfish engine…';
+  if(analysisAbort||runId!==analysisRunId)return;
+  analysisPositions=positions;analysisIndex=positions.length-1;
+  $('analysisEmpty').style.display='none';$('analysisContent').style.display='block';renderAnalysisPosition();
+  $('analysisStatus').textContent='Game positions ready · '+context.moves.length+' plies. Loading Stockfish…';
   await ensureBotEngine();
-  if(runId!==analysisRunId||analysisAbort)return;
+  if(analysisAbort||runId!==analysisRunId)return;
   let evals=[0];
   for(let i=0;i<context.moves.length;i++){
-   if(runId!==analysisRunId||analysisAbort)return;
-   const move=context.moves[i],before=analysisPositions[i].fen(),after=analysisPositions[i+1].fen();
+   if(analysisAbort||runId!==analysisRunId)return;
+   const move=context.moves[i],before=positions[i].fen(),after=positions[i+1].fen();
    $('analysisStatus').textContent='Analysing move '+(i+1)+' of '+context.moves.length+' · '+Math.round(i/context.moves.length*100)+'%';
    const beforeResult=await botEngineSearch(before,10,2300);
-   if(runId!==analysisRunId||analysisAbort)return;
+   if(analysisAbort||runId!==analysisRunId)return;
    const afterResult=await botEngineSearch(after,10,2300);
-   if(runId!==analysisRunId||analysisAbort)return;
+   if(analysisAbort||runId!==analysisRunId)return;
    const beforeCp=scoreCp(beforeResult.score),afterMoverCp=-scoreCp(afterResult.score);
    const cpl=Math.max(0,Math.min(2000,beforeCp-afterMoverCp));
    const best=beforeResult.bestmove===botUci(move);
-   const brilliant=isBrilliantCandidate(analysisPositions[i],move,best,afterMoverCp,beforeCp);
+   const brilliant=isBrilliantCandidate(positions[i],move,best,afterMoverCp,beforeCp);
    const label=classifyCpl(cpl,best,brilliant);
-   const whiteEval=analysisPositions[i+1].turn()==='w'?scoreCp(afterResult.score):-scoreCp(afterResult.score);
+   const whiteEval=positions[i+1].turn()==='w'?scoreCp(afterResult.score):-scoreCp(afterResult.score);
    evals.push(Math.max(-1000,Math.min(1000,whiteEval)));
    analysisRecords.push({ply:i+1,number:Math.floor(i/2)+1,color:move.color,san:move.san,uci:botUci(move),bestMove:beforeResult.bestmove,label,cpl,eval:evals[evals.length-1],mate:afterResult.score.type==='mate'?afterResult.score.value:null});
    $('analysisStatus').textContent='Analysing move '+(i+1)+' of '+context.moves.length+' · '+Math.round((i+1)/context.moves.length*100)+'%';
   }
-  if(runId!==analysisRunId||analysisAbort)return;
-  analysisResults=analysisRecords;
-  renderBotAnalysis(evals);
+  if(analysisAbort||runId!==analysisRunId)return;
+  analysisResults=analysisRecords.slice();renderBotAnalysis(evals);
   $('analysisStatus').textContent='Analysis complete · Stockfish 19 Lite · Depth 10';
  }catch(err){
-  if(runId===analysisRunId&&!analysisAbort){
-   $('analysisStatus').textContent='Analysis stopped: '+err.message;
-   $('analysisImportStatus').textContent='Analysis could not start: '+err.message;
-  }
+  if(!analysisAbort&&runId===analysisRunId){$('analysisStatus').textContent='Analysis stopped: '+(err&&err.message?err.message:String(err));$('analysisImportStatus').textContent='Analysis could not finish. '+(err&&err.message?err.message:'Please retry.');}
  }finally{
-  if(runId===analysisRunId){analysisRunning=false;botLastTick=Date.now()}
+  if(runId===analysisRunId){analysisRunning=false;botLastTick=Date.now();}
  }
 }
 function renderBotAnalysis(evals){
@@ -1111,7 +1101,7 @@ function drawAnalysisArrows(record){const svg=$('analysisArrowOverlay');svg.inne
  add(record.uci,'played-arrow','playedMarker');if(record.bestMove&&record.bestMove!=='(none)'&&record.bestMove!==record.uci)add(record.bestMove,'best-arrow','bestMarker');
 }
 function renderAnalysisPosition(){
- if(!analysisPositions.length)return;analysisIndex=Math.max(0,Math.min(analysisIndex,analysisPositions.length-1));
+ if(!analysisPositions.length){const el=$('analysisBoard');if(el){el.innerHTML='';const start=new Chess();const ranks=[8,7,6,5,4,3,2,1];for(const rank of ranks)for(const file of 'abcdefgh'){const sq=file+rank,node=document.createElement('div');node.className='square '+(((file.charCodeAt(0)-97+rank)%2===0)?'light':'dark');const piece=start.get(sq);if(piece)node.appendChild(pieceImage(piece));el.appendChild(node)}}$('analysisPositionCount').textContent='0 / 0';return;}analysisIndex=Math.max(0,Math.min(analysisIndex,analysisPositions.length-1));
  const board=analysisPositions[analysisIndex],el=$('analysisBoard');el.innerHTML='';let checkedSquare=null;
  if(board.in_check()){const side=board.turn();for(let rank=1;rank<=8;rank++)for(const file of 'abcdefgh'){const sq=file+rank,p=board.get(sq);if(p&&p.type==='k'&&p.color===side)checkedSquare=sq}}
  const record=analysisRecords[analysisIndex-1];
@@ -1129,7 +1119,7 @@ function analysisStep(delta){analysisIndex+=delta;renderAnalysisPosition()}funct
 function clearPgnImport(){$('pgnText').value='';$('pgnFileInput').value='';$('analysisImportStatus').textContent='PGN input cleared.';}
 async function loadPgnFile(file){if(!file)return;if(file.size>1024*1024){$('analysisImportStatus').textContent='File is too large. Please choose a PGN file under 1 MB.';$('pgnFileInput').value='';return}try{const text=await file.text();$('pgnText').value=text;$('analysisImportStatus').textContent='Loaded '+file.name+' · '+text.length.toLocaleString()+' characters. Tap Analyse PGN.';}catch(err){$('analysisImportStatus').textContent='Could not read this file: '+err.message;}}
 function pgnHeader(pgn,key,fallback){const pattern=new RegExp('\\['+key+'\\s+"([^"]*)"\\]','i');const match=String(pgn).match(pattern);return match?match[1]:fallback;}
-function analysePgnText(){if(analysisRunning){$('analysisImportStatus').textContent='The current analysis is still running. Wait for it to finish first.';return}const pgn=$('pgnText').value.trim();if(!pgn){$('analysisImportStatus').textContent='Choose a PGN file or paste PGN notation first.';return}const parsed=new Chess();let loaded=false;try{loaded=parsed.load_pgn(pgn,{sloppy:true});}catch(err){$('analysisImportStatus').textContent='PGN parsing failed: '+err.message;return}if(!loaded){$('analysisImportStatus').textContent='Could not read this PGN. Check the notation and try again.';return}const moves=parsed.history({verbose:true});if(!moves.length){$('analysisImportStatus').textContent='This PGN contains no moves to analyse.';return}const fenMatch=pgn.match(/\[FEN\s+"([^"]+)"\]/i);const result=pgnHeader(pgn,'Result',parsed.in_checkmate()?(parsed.turn()==='w'?'0-1':'1-0'):parsed.in_draw()?'1/2-1/2':'*');analysisContext={source:'pgn',moves,pgn,whiteName:pgnHeader(pgn,'White','White'),blackName:pgnHeader(pgn,'Black','Black'),result,humanColor:null,startFen:fenMatch?fenMatch[1]:null};analysisReturn='home';analysisReturnPanelVisible=false;$('analysisImportStatus').textContent='PGN loaded · '+moves.length+' plies. Stockfish analysis started.';$('analysisEmpty').style.display='none';$('analysisContent').style.display='block';$('analysisBackBtn').textContent='←  Back';runBotAnalysis();}
+function analysePgnText(){if(analysisRunning){$('analysisImportStatus').textContent='The current analysis is still running. Wait for it to finish first.';return}const pgn=$('pgnText').value.trim();if(!pgn){$('analysisImportStatus').textContent='Choose a PGN file or paste PGN notation first.';return}const parsed=new Chess();let loaded=false;try{loaded=parsed.load_pgn(pgn,{sloppy:true});}catch(err){$('analysisImportStatus').textContent='PGN parsing failed: '+err.message;return}if(!loaded){$('analysisImportStatus').textContent='Could not read this PGN. Check the notation and try again.';return}const moves=parsed.history({verbose:true});if(!moves.length){$('analysisImportStatus').textContent='This PGN contains no moves to analyse.';return}const fenMatch=pgn.match(/\[FEN\s+"([^"]+)"\]/i);const result=pgnHeader(pgn,'Result',parsed.in_checkmate()?(parsed.turn()==='w'?'0-1':'1-0'):parsed.in_draw()?'1/2-1/2':'*');analysisContext={source:'pgn',moves,pgn,whiteName:pgnHeader(pgn,'White','White'),blackName:pgnHeader(pgn,'Black','Black'),result,humanColor:null,startFen:fenMatch?fenMatch[1]:null};analysisReturn='home';analysisReturnPanelVisible=false;$('analysisImportStatus').textContent='PGN loaded · '+moves.length+' plies. Preparing board and Stockfish analysis.';$('analysisEmpty').style.display='none';$('analysisContent').style.display='block';$('analysisBackBtn').textContent='←  Back';runBotAnalysis();}
 function fallbackCopyPgn(text){const area=document.createElement('textarea');area.value=text;document.body.appendChild(area);area.select();try{document.execCommand('copy');$('analysisStatus').textContent='PGN copied.'}catch(_){$('analysisStatus').textContent='Could not copy PGN.'}area.remove()}
 function copyBotPgn(){const text=$('analysisPgn').textContent||'';if(navigator.clipboard?.writeText)navigator.clipboard.writeText(text).then(()=>$('analysisStatus').textContent='PGN copied.').catch(()=>fallbackCopyPgn(text));else fallbackCopyPgn(text)}
 
