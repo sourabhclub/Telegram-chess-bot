@@ -907,14 +907,14 @@ $('privateReadyBtn').addEventListener('click',async()=>{try{const d=await privat
 // Independent Stockfish bot mode. Bot play and analysis use a separate chess.js board; multiplayer state is not touched.
 let botChess=null,botWorker=null,botReady=false,botReadyPromise=null,botEngineChain=Promise.resolve(),botActiveSearch=null;
 let botPending=false,botLevel='beginner',botSide='white',botHuman='w',botTimeBase=300,botIncrement=0,botWhiteLeft=300,botBlackLeft=300,botClockTimer=null,botLastTick=0,botHistory=[],botFinished=null,botSelected=null,botLastMove=null,botGameVersion=0;
-let analysisResults=[],analysisRecords=[],analysisPositions=[],analysisIndex=0,analysisRunning=false,analysisTab='analysis',analysisAbort=false,analysisContext=null,analysisReturn='home',analysisReturnPanelVisible=false,analysisBoardFlipped=false;
-const BOT_WORKER_URL=new URL('./stockfish-19-lite-single.js?v=3',document.baseURI).href;
+let analysisResults=[],analysisRecords=[],analysisPositions=[],analysisIndex=0,analysisRunning=false,analysisTab='analysis',analysisAbort=false,analysisRunId=0,analysisContext=null,analysisReturn='home',analysisReturnPanelVisible=false,analysisBoardFlipped=false;
+const BOT_WORKER_URL=new URL('./stockfish-19-lite-single.js?v=4',document.baseURI).href;
 const BOT_LEVELS={beginner:{elo:900,depth:5},easy:{elo:1100,depth:7},medium:{elo:1450,depth:9},hard:{elo:2050,depth:12},expert:{elo:2800,depth:15}};
 const BOT_CLASS_ORDER=['Brilliant','Best','Excellent','Good','Inaccuracy','Mistake','Blunder','Missed Win'];
 function botSetStatus(message){const el=$('botStatus');if(el)el.textContent=message}
 function openBotSetup(){closeDrawer();closePanel();$('botPage').style.display='block';$('botPageTitle').textContent='Play with Bot';$('botSetup').style.display='block';$('botGame').style.display='none';$('analysisView').style.display='none';}
 function resetAnalysisSession(clearInput=true){
- analysisAbort=true;analysisRunning=false;analysisContext=null;analysisResults=[];analysisRecords=[];analysisPositions=[];analysisIndex=0;analysisBoardFlipped=false;analysisTab='analysis';
+ analysisAbort=true;analysisRunId++;analysisRunning=false;analysisContext=null;analysisResults=[];analysisRecords=[];analysisPositions=[];analysisIndex=0;analysisBoardFlipped=false;analysisTab='analysis';
  const empty=$('analysisEmpty'),content=$('analysisContent');if(empty)empty.style.display='block';if(content)content.style.display='none';
  if($('analysisFlipBtn'))$('analysisFlipBtn').textContent='⇅ Flip';
  if($('analysisPositionCount'))$('analysisPositionCount').textContent='0 / 0';
@@ -1015,12 +1015,68 @@ async function analyseLatestFinishedGame(){
  startSavedGameAnalysis({...latestFinishedAnalysisMeta,pgn});
 }
 async function runBotAnalysis(){
- const context=analysisContext||makeBotAnalysisContext();analysisContext=context;if(!context.moves?.length){$('analysisEmpty').style.display='block';$('analysisContent').style.display='none';return}if(analysisRunning)return;
- analysisRunning=true;analysisAbort=false;botLastTick=Date.now();analysisResults=[];analysisRecords=[];analysisPositions=[];analysisIndex=context.moves.length;setAnalysisTab('analysis');$('analysisStatus').textContent='Loading Stockfish engine…';$('analysisRows').innerHTML='';$('analysisGraphLine').setAttribute('points','0,75 600,75');$('analysisGraphLineLarge').setAttribute('points','0,115 600,115');$('analysisResultTitle').textContent='Analysis in progress';$('analysisScore').textContent='…';$('analysisBackBtn').textContent=analysisReturn==='bot'?'←  Back to Game':analysisReturn==='history'?'←  Back to Replay':'←  Back';
- try{await ensureBotEngine();const replay=context.startFen?new Chess(context.startFen):new Chess();analysisPositions=[new Chess(replay.fen())];for(let i=0;i<context.moves.length;i++){const m=context.moves[i];const played=replay.move({from:m.from,to:m.to,promotion:m.promotion||'q'});if(!played)throw new Error('PGN contains an illegal move at ply '+(i+1)+'.');analysisPositions.push(new Chess(replay.fen()))}let evals=[0];
-  for(let i=0;i<context.moves.length;i++){if(analysisAbort)throw new Error('Analysis cancelled');const move=context.moves[i],before=analysisPositions[i].fen(),after=analysisPositions[i+1].fen();const pct0=Math.round(i/context.moves.length*100);$('analysisStatus').textContent='Analysing move '+(i+1)+' of '+context.moves.length+' · '+pct0+'%';const beforeResult=await botEngineSearch(before,10,2300);if(analysisAbort)throw new Error('Analysis cancelled');const afterResult=await botEngineSearch(after,10,2300);const beforeCp=scoreCp(beforeResult.score),afterMoverCp=-scoreCp(afterResult.score);const cpl=Math.max(0,Math.min(2000,beforeCp-afterMoverCp));const best=beforeResult.bestmove===botUci(move);const brilliant=isBrilliantCandidate(analysisPositions[i],move,best,afterMoverCp,beforeCp);const label=classifyCpl(cpl,best,brilliant);const whiteEval=analysisPositions[i+1].turn()==='w'?scoreCp(afterResult.score):-scoreCp(afterResult.score);evals.push(Math.max(-1000,Math.min(1000,whiteEval)));analysisRecords.push({ply:i+1,number:Math.floor(i/2)+1,color:move.color,san:move.san,uci:botUci(move),bestMove:beforeResult.bestmove,label,cpl,eval:evals[evals.length-1],mate:afterResult.score.type==='mate'?afterResult.score.value:null});$('analysisStatus').textContent='Analysing move '+(i+1)+' of '+context.moves.length+' · '+Math.round((i+1)/context.moves.length*100)+'%';}
-  if(analysisAbort)return;analysisResults=analysisRecords;renderBotAnalysis(evals);$('analysisStatus').textContent='Analysis complete · Stockfish 19 Lite · Depth 10';
- }catch(err){if(!analysisAbort)$('analysisStatus').textContent='Analysis stopped: '+err.message;}finally{analysisRunning=false;botLastTick=Date.now()}
+ const context=analysisContext||makeBotAnalysisContext();
+ analysisContext=context;
+ if(!context.moves?.length){$('analysisEmpty').style.display='block';$('analysisContent').style.display='none';return}
+ if(analysisRunning)return;
+ const runId=++analysisRunId;
+ analysisRunning=true;analysisAbort=false;botLastTick=Date.now();
+ analysisResults=[];analysisRecords=[];analysisPositions=[];
+ setAnalysisTab('analysis');
+ $('analysisStatus').textContent='Preparing game positions…';
+ $('analysisRows').innerHTML='';
+ $('analysisGraphLine').setAttribute('points','0,75 600,75');
+ $('analysisGraphLineLarge').setAttribute('points','0,115 600,115');
+ $('analysisResultTitle').textContent='Analysis in progress';
+ $('analysisScore').textContent='…';
+ $('analysisBackBtn').textContent=analysisReturn==='bot'?'←  Back to Game':analysisReturn==='history'?'←  Back to Replay':'←  Back';
+ try{
+  // Build the complete move timeline before waiting for Stockfish. This keeps
+  // the board and move counter usable even while the engine is initializing.
+  const replay=context.startFen?new Chess(context.startFen):new Chess();
+  analysisPositions=[new Chess(replay.fen())];
+  for(let i=0;i<context.moves.length;i++){
+   const m=context.moves[i];
+   const played=replay.move({from:m.from,to:m.to,promotion:m.promotion||'q'});
+   if(!played)throw new Error('PGN contains an illegal move at ply '+(i+1)+'.');
+   analysisPositions.push(new Chess(replay.fen()));
+  }
+  analysisIndex=analysisPositions.length-1;
+  renderAnalysisPosition();
+  $('analysisStatus').textContent='Loading Stockfish engine…';
+  await ensureBotEngine();
+  if(runId!==analysisRunId||analysisAbort)return;
+  let evals=[0];
+  for(let i=0;i<context.moves.length;i++){
+   if(runId!==analysisRunId||analysisAbort)return;
+   const move=context.moves[i],before=analysisPositions[i].fen(),after=analysisPositions[i+1].fen();
+   $('analysisStatus').textContent='Analysing move '+(i+1)+' of '+context.moves.length+' · '+Math.round(i/context.moves.length*100)+'%';
+   const beforeResult=await botEngineSearch(before,10,2300);
+   if(runId!==analysisRunId||analysisAbort)return;
+   const afterResult=await botEngineSearch(after,10,2300);
+   if(runId!==analysisRunId||analysisAbort)return;
+   const beforeCp=scoreCp(beforeResult.score),afterMoverCp=-scoreCp(afterResult.score);
+   const cpl=Math.max(0,Math.min(2000,beforeCp-afterMoverCp));
+   const best=beforeResult.bestmove===botUci(move);
+   const brilliant=isBrilliantCandidate(analysisPositions[i],move,best,afterMoverCp,beforeCp);
+   const label=classifyCpl(cpl,best,brilliant);
+   const whiteEval=analysisPositions[i+1].turn()==='w'?scoreCp(afterResult.score):-scoreCp(afterResult.score);
+   evals.push(Math.max(-1000,Math.min(1000,whiteEval)));
+   analysisRecords.push({ply:i+1,number:Math.floor(i/2)+1,color:move.color,san:move.san,uci:botUci(move),bestMove:beforeResult.bestmove,label,cpl,eval:evals[evals.length-1],mate:afterResult.score.type==='mate'?afterResult.score.value:null});
+   $('analysisStatus').textContent='Analysing move '+(i+1)+' of '+context.moves.length+' · '+Math.round((i+1)/context.moves.length*100)+'%';
+  }
+  if(runId!==analysisRunId||analysisAbort)return;
+  analysisResults=analysisRecords;
+  renderBotAnalysis(evals);
+  $('analysisStatus').textContent='Analysis complete · Stockfish 19 Lite · Depth 10';
+ }catch(err){
+  if(runId===analysisRunId&&!analysisAbort){
+   $('analysisStatus').textContent='Analysis stopped: '+err.message;
+   $('analysisImportStatus').textContent='Analysis could not start: '+err.message;
+  }
+ }finally{
+  if(runId===analysisRunId){analysisRunning=false;botLastTick=Date.now()}
+ }
 }
 function renderBotAnalysis(evals){
  const context=analysisContext||makeBotAnalysisContext(),humanColor=context.humanColor;
