@@ -908,7 +908,7 @@ $('privateReadyBtn').addEventListener('click',async()=>{try{const d=await privat
 let botChess=null,botWorker=null,botReady=false,botReadyPromise=null,botEngineChain=Promise.resolve(),botActiveSearch=null;
 let botPending=false,botLevel='beginner',botSide='white',botHuman='w',botTimeBase=300,botIncrement=0,botWhiteLeft=300,botBlackLeft=300,botClockTimer=null,botLastTick=0,botHistory=[],botFinished=null,botSelected=null,botLastMove=null,botGameVersion=0;
 let analysisResults=[],analysisRecords=[],analysisPositions=[],analysisIndex=0,analysisRunning=false,analysisTab='analysis',analysisAbort=false,analysisRunId=0,analysisContext=null,analysisReturn='home',analysisReturnPanelVisible=false,analysisBoardFlipped=false;
-const BOT_WORKER_URL=new URL('./stockfish-19-lite-single.js?v=4',document.baseURI).href;
+const BOT_WORKER_URL=new URL('./stockfish-19-lite-single.js',document.baseURI).href;
 const BOT_LEVELS={beginner:{elo:900,depth:5},easy:{elo:1100,depth:7},medium:{elo:1450,depth:9},hard:{elo:2050,depth:12},expert:{elo:2800,depth:15}};
 const BOT_CLASS_ORDER=['Brilliant','Best','Excellent','Good','Inaccuracy','Mistake','Blunder','Missed Win'];
 function botSetStatus(message){const el=$('botStatus');if(el)el.textContent=message}
@@ -926,6 +926,8 @@ function resetAnalysisSession(clearInput=true){
  if($('analysisArrowOverlay'))$('analysisArrowOverlay').innerHTML='';
  if($('analysisPgn'))$('analysisPgn').textContent='';
  if($('analysisTabs'))setAnalysisTab('analysis');
+ // Keep a real starting-position board ready even before a game is selected.
+ if($('analysisBoard'))renderAnalysisPosition();
 }
 function openAnalysisPage(){closeDrawer();closePanel();resetAnalysisSession(true);analysisReturn='home';analysisReturnPanelVisible=false;$('botPage').style.display='block';$('botSetup').style.display='none';$('botGame').style.display='none';$('analysisView').style.display='block';$('botPageTitle').textContent='Game Analysis'}
 function closeBotPage(){stopBotClock();resetAnalysisSession(true);$('botPage').style.display='none';if(analysisReturn==='history'&&analysisReturnPanelVisible){$('panel').style.display='block'}analysisReturnPanelVisible=false;analysisReturn='home'}
@@ -936,7 +938,7 @@ document.querySelectorAll('#botSides button').forEach(b=>b.addEventListener('cli
 function ensureBotEngine(){
  if(botReady)return Promise.resolve();if(botReadyPromise)return botReadyPromise;
  botReadyPromise=new Promise((resolve,reject)=>{
-  let settled=false;const timer=setTimeout(()=>{if(!settled){settled=true;botReadyPromise=null;if(botWorker){botWorker.terminate();botWorker=null}reject(new Error('Stockfish is taking too long to load. Check connection and retry.'))}},30000);
+  let settled=false;const timer=setTimeout(()=>{if(!settled){settled=true;botReady=false;botReadyPromise=null;botActiveSearch=null;if(botWorker){try{botWorker.terminate()}catch(_){}botWorker=null}reject(new Error('Stockfish did not send UCI ready messages. Check that stockfish-19-lite-single.js and stockfish-19-lite-single.wasm are in the repository root, then retry.'))}},30000);
   try{botWorker=new Worker(BOT_WORKER_URL,{name:'ChessArenaStockfish'});}catch(err){clearTimeout(timer);botReadyPromise=null;reject(new Error('Could not start Stockfish worker: '+err.message));return}
   botWorker.onmessage=event=>{
    const line=String(event.data??'').trim();
@@ -946,7 +948,7 @@ function ensureBotEngine(){
    if(line.startsWith('bestmove ')&&botActiveSearch){const job=botActiveSearch;botActiveSearch=null;const parts=line.split(/\s+/);job.resolve({bestmove:parts[1],ponder:parts[3]||null,score:job.score||{type:'cp',value:0},pv:job.pv||parts[1]});return}
    if(line.startsWith('bestmove ')&&botPending){botPending=false}
   };
-  botWorker.onerror=event=>{const message=event.message||'Stockfish worker failed to load.';botReady=false;botWorker=null;if(!settled){settled=true;clearTimeout(timer);botReadyPromise=null;reject(new Error(message))}if(botActiveSearch){botActiveSearch.reject(new Error(message));botActiveSearch=null}};
+  botWorker.onerror=event=>{const message=event.message||'Stockfish worker failed to load.';botReady=false;botReadyPromise=null;botActiveSearch=null;const failedWorker=botWorker;botWorker=null;if(failedWorker){try{failedWorker.terminate()}catch(_){}}if(!settled){settled=true;clearTimeout(timer);reject(new Error(message))}};
   botWorker.postMessage('uci');
  });
  return botReadyPromise;
@@ -988,9 +990,20 @@ function openGameAnalysis(){
  const fromActiveBotGame=$('botPage').style.display==='block'&&$('botGame').style.display==='block'&&!!botChess&&botHistory.length>0;
  const currentBotContext=fromActiveBotGame?makeBotAnalysisContext():null;
  openAnalysisPage();
- if(currentBotContext){analysisContext=currentBotContext;$('analysisEmpty').style.display='none';$('analysisContent').style.display='block';runBotAnalysis();}
+ if(currentBotContext){analysisReturn='bot';analysisContext=currentBotContext;$('analysisEmpty').style.display='none';$('analysisContent').style.display='block';$('analysisBackBtn').textContent='←  Back to Game';runBotAnalysis();}
+ else {$('analysisEmpty').style.display='block';$('analysisContent').style.display='none';}
 }
-function analysisBack(){resetAnalysisSession(true);analysisReturn='home';analysisReturnPanelVisible=false;$('analysisView').style.display='block';$('analysisContent').style.display='none';$('analysisEmpty').style.display='block';$('botPageTitle').textContent='Game Analysis'}
+function analysisBack(){
+ const destination=analysisReturn;
+ resetAnalysisSession(true);
+ analysisReturn='home';analysisReturnPanelVisible=false;
+ if(destination==='bot'&&botChess){
+  $('analysisView').style.display='none';$('botGame').style.display='block';$('botPageTitle').textContent='Play with Bot';
+  if(!botFinished&&!botClockTimer)startBotClock();
+  return;
+ }
+ $('analysisView').style.display='block';$('analysisContent').style.display='none';$('analysisEmpty').style.display='block';$('botPageTitle').textContent='Game Analysis';
+}
 function setAnalysisTab(tab){analysisTab=tab;document.querySelectorAll('#analysisTabs button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));['analysis','review','accuracy','graph','pgn'].forEach(name=>{const el=$('analysisTab'+name[0].toUpperCase()+name.slice(1));if(el)el.style.display=name===tab?'block':'none'})}
 document.querySelectorAll('#analysisTabs button').forEach(b=>b.addEventListener('click',()=>setAnalysisTab(b.dataset.tab)));
 function botUci(move){return move.from+move.to+(move.promotion||'')}
