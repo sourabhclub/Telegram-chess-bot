@@ -499,6 +499,14 @@ body {
 #botPage .accuracy-rings-large .accuracy-ring strong{font-size:19px}
 #botPage .accuracy-rings-large .accuracy-item span{font-size:13px}
 #botPage #analysisCounts{margin-top:2px}
+#botPage .analysis-class-table-wrap{width:100%;overflow-x:auto}
+#botPage .analysis-class-table{width:100%;border-collapse:collapse;font-size:13px;color:#e9eff2;font-variant-numeric:tabular-nums}
+#botPage .analysis-class-table th,#botPage .analysis-class-table td{padding:9px 10px;border-bottom:1px solid #2c4559;text-align:center}
+#botPage .analysis-class-table th:first-child,#botPage .analysis-class-table td:first-child{text-align:left}
+#botPage .analysis-class-table th{color:#aebfca;font-weight:700;font-size:12px}
+#botPage .analysis-class-table td:first-child{font-weight:600}
+#botPage .analysis-class-table td:not(:first-child){font-weight:800;color:#b8d5a9}
+#botPage .analysis-class-table tbody tr:last-child td{border-bottom:0}
 #botPage .analysis-graph-large{height:220px}
 #botPage .analysis-row{cursor:pointer}
 #botPage .analysis-row:active{background:#203a4b}
@@ -625,8 +633,11 @@ body {
    </div>
    <div id="analysisTabReview" style="display:none"><div class="analysis-panel-card"><h3>Move-by-move review</h3><div class="analysis-list" id="analysisRows"></div></div></div>
    <div id="analysisTabAccuracy" style="display:none">
-    <div class="analysis-panel-card"><h3>Player Accuracy</h3><div class="accuracy-rings accuracy-rings-large"><div class="accuracy-item"><div class="accuracy-ring" id="userAccuracyRing"><strong id="userAccuracy">—</strong></div><span>You (<b id="userColorLabel">White</b>)</span></div><div class="accuracy-item"><div class="accuracy-ring" id="botAccuracyRing" style="--ring-color:#8495a4"><strong id="botAccuracy">—</strong></div><span>Opponent</span></div></div></div>
-    <div class="analysis-panel-card"><h3>Move classifications</h3><div class="analysis-class-list" id="analysisCounts"></div></div>
+    <div class="analysis-panel-card"><h3>Player Accuracy</h3><div class="accuracy-rings accuracy-rings-large">
+     <div class="accuracy-item"><div class="accuracy-ring" id="userAccuracyRing"><strong id="userAccuracy">—</strong></div><span>White</span></div>
+     <div class="accuracy-item"><div class="accuracy-ring" id="botAccuracyRing" style="--ring-color:#8495a4"><strong id="botAccuracy">—</strong></div><span>Black</span></div>
+    </div></div>
+    <div class="analysis-panel-card"><h3>Move classifications</h3><div class="analysis-class-table-wrap"><table class="analysis-class-table"><thead><tr><th>Classification</th><th>White</th><th>Black</th></tr></thead><tbody id="analysisCounts"></tbody></table></div></div>
    </div>
    <div id="analysisTabGraph" style="display:none"><div class="analysis-panel-card"><h3>Evaluation graph</h3><svg class="analysis-graph analysis-graph-large" id="analysisGraphLarge" viewBox="0 0 600 230" preserveAspectRatio="none"><line x1="0" y1="115" x2="600" y2="115" stroke="#526779" stroke-dasharray="5 5"/><polyline id="analysisGraphLineLarge" fill="none" stroke="#8eac7e" stroke-width="3" points="0,115 600,115"/></svg><p class="bot-muted-note">Centipawn evaluation from White's perspective. Positive values favour White.</p></div></div>
    <div id="analysisTabPgn" style="display:none"><div class="analysis-panel-card"><h3>Portable Game Notation</h3><div id="analysisPgn" class="analysis-pgn"></div><button type="button" class="bot-analysis-action" onclick="copyBotPgn()">Copy PGN</button></div></div>
@@ -1077,18 +1088,17 @@ async function runBotAnalysis(){
  }
 }
 function renderBotAnalysis(evals){
- const context=analysisContext||makeBotAnalysisContext(),humanColor=context.humanColor;
- const userRecords=humanColor?analysisRecords.filter(r=>r.color===humanColor):analysisRecords.filter(r=>r.color==='w');
- const opponentRecords=humanColor?analysisRecords.filter(r=>r.color!==humanColor):analysisRecords.filter(r=>r.color==='b');
- const userAccuracy=accuracyFromLosses(userRecords.map(r=>r.cpl)),botAccuracy=accuracyFromLosses(opponentRecords.map(r=>r.cpl));
- $('userAccuracy').textContent=userAccuracy.toFixed(1)+'%';$('botAccuracy').textContent=botAccuracy.toFixed(1)+'%';
- $('userAccuracyRing').style.setProperty('--accuracy',userAccuracy);$('botAccuracyRing').style.setProperty('--accuracy',botAccuracy);
- $('userColorLabel').textContent=humanColor?(humanColor==='w'?'White':'Black'):'White';
- $('userAccuracy').parentElement.nextElementSibling.textContent=humanColor?'You ('+(humanColor==='w'?'White':'Black')+')':'White';
- $('botAccuracy').parentElement.nextElementSibling.textContent=humanColor?'Opponent':'Black';
- const counts={Brilliant:0,Best:0,Excellent:0,Good:0,Inaccuracy:0,Mistake:0,Blunder:0,'Missed Win':0};
- analysisRecords.forEach(r=>counts[r.label]=(counts[r.label]||0)+1);
- $('analysisCounts').innerHTML=BOT_CLASS_ORDER.map(name=>'<div class="analysis-class-row"><span class="class-icon">'+({Brilliant:'✦',Best:'★',Excellent:'👍',Good:'✓',Inaccuracy:'⚠',Mistake:'?',Blunder:'✕','Missed Win':'!'})[name]+'</span><span>'+name+'</span><strong>'+counts[name]+'</strong></div>').join('');
+ const whiteRecords=analysisRecords.filter(r=>r.color==='w');
+ const blackRecords=analysisRecords.filter(r=>r.color==='b');
+ const whiteAccuracy=accuracyFromLosses(whiteRecords.map(r=>r.cpl));
+ const blackAccuracy=accuracyFromLosses(blackRecords.map(r=>r.cpl));
+ $('userAccuracy').textContent=whiteAccuracy.toFixed(1)+'%';$('botAccuracy').textContent=blackAccuracy.toFixed(1)+'%';
+ $('userAccuracyRing').style.setProperty('--accuracy',whiteAccuracy);$('botAccuracyRing').style.setProperty('--accuracy',blackAccuracy);
+ const whiteCounts=Object.fromEntries(BOT_CLASS_ORDER.map(name=>[name,0]));
+ const blackCounts=Object.fromEntries(BOT_CLASS_ORDER.map(name=>[name,0]));
+ whiteRecords.forEach(r=>{if(Object.prototype.hasOwnProperty.call(whiteCounts,r.label))whiteCounts[r.label]++});
+ blackRecords.forEach(r=>{if(Object.prototype.hasOwnProperty.call(blackCounts,r.label))blackCounts[r.label]++});
+ $('analysisCounts').innerHTML=BOT_CLASS_ORDER.map(name=>'<tr><td>'+({Brilliant:'✦ ',Best:'★ ',Excellent:'👍 ',Good:'✓ ',Inaccuracy:'⚠ ',Mistake:'? ',Blunder:'✕ ','Missed Win':'! '})[name]+name+'</td><td>'+whiteCounts[name]+'</td><td>'+blackCounts[name]+'</td></tr>').join('');
  const result=context.result||'*',draw=result==='1/2-1/2',whiteWon=result==='1-0',blackWon=result==='0-1';let won=false,lost=false;
  if(humanColor){won=(whiteWon&&humanColor==='w')||(blackWon&&humanColor==='b');lost=(whiteWon&&humanColor==='b')||(blackWon&&humanColor==='w')}
  let title=draw?'Draw':won?'You Won':lost?'You Lost':whiteWon?'White Won':blackWon?'Black Won':'Game Analysis';
