@@ -1027,7 +1027,7 @@ async function runBotAnalysis(){
  if(!context.moves||!context.moves.length){$('analysisEmpty').style.display='block';$('analysisContent').style.display='none';$('analysisImportStatus').textContent='No legal moves were found in this game.';return}
  if(analysisRunning)return;
  const runId=++analysisRunId;analysisRunning=true;analysisAbort=false;botLastTick=Date.now();analysisResults=[];analysisRecords=[];analysisPositions=[];analysisIndex=0;
- setAnalysisTab('analysis');$('analysisRows').innerHTML='';$('analysisGraphLine').setAttribute('points','0,75 600,75');$('analysisGraphLineLarge').setAttribute('points','0,115 600,115');$('analysisResultTitle').textContent='Analysis in progress';$('analysisScore').textContent='…';$('analysisBackBtn').textContent=analysisReturn==='bot'?'←  Back to Game':analysisReturn==='history'?'←  Back to Replay':'←  Back';
+ setAnalysisTab('analysis');$('analysisRows').innerHTML='';if($('analysisGraphLineLarge'))$('analysisGraphLineLarge').setAttribute('points','0,115 600,115');$('analysisResultTitle').textContent='Analysis in progress';$('analysisScore').textContent='…';$('analysisBackBtn').textContent=analysisReturn==='bot'?'←  Back to Game':analysisReturn==='history'?'←  Back to Replay':'←  Back';
  $('analysisStatus').textContent='Preparing game positions…';$('analysisPositionCount').textContent='0 / '+context.moves.length;
  try{
   // Build and render the complete move timeline before waiting for Stockfish.
@@ -1094,9 +1094,8 @@ function renderBotAnalysis(evals){
  let title=draw?'Draw':won?'You Won':lost?'You Lost':whiteWon?'White Won':blackWon?'Black Won':'Game Analysis';
  $('analysisResultTitle').textContent=title;$('analysisResultIcon').textContent=draw?'½':(won||whiteWon)?'♛':'♟';$('analysisResultSub').textContent=(context.whiteName||'White')+' vs '+(context.blackName||'Black');$('analysisScore').textContent=draw?'½ – ½':result==='*'?'Live':result;
  const pts=evals.map((v,i)=>{const x=evals.length<=1?300:i/(evals.length-1)*600;const y=75-Math.max(-1000,Math.min(1000,v))/1000*65;return x.toFixed(1)+','+y.toFixed(1)}).join(' ');
- $('analysisGraphLine').setAttribute('points',pts||'0,75 600,75');
  const largePts=evals.map((v,i)=>{const x=evals.length<=1?300:i/(evals.length-1)*600;const y=115-Math.max(-1000,Math.min(1000,v))/1000*100;return x.toFixed(1)+','+y.toFixed(1)}).join(' ');
- $('analysisGraphLineLarge').setAttribute('points',largePts||'0,115 600,115');
+ if($('analysisGraphLineLarge'))$('analysisGraphLineLarge').setAttribute('points',largePts||'0,115 600,115');
  $('analysisRows').innerHTML='';analysisRecords.forEach(r=>{const row=document.createElement('div');row.className='analysis-row';const label=document.createElement('span');label.textContent=r.number+(r.color==='w'?'. ':'... ')+r.san;const grade=document.createElement('strong');grade.textContent=r.label+' · '+r.cpl+' cp';row.append(label,grade);row.addEventListener('click',()=>{analysisIndex=r.ply;setAnalysisTab('analysis');renderAnalysisPosition()});$('analysisRows').appendChild(row)});
  let pgn=context.pgn||'';if(!pgn){const pgnMoves=context.moves.map(m=>m.san);for(let i=0;i<pgnMoves.length;i++){if(i%2===0)pgn+=(Math.floor(i/2)+1)+'. ';pgn+=pgnMoves[i]+' ';}pgn+=(result==='*'?'*':result)}$('analysisPgn').textContent=pgn;
  analysisIndex=context.moves.length;renderAnalysisPosition();$('analysisEmpty').style.display='none';$('analysisContent').style.display='block';
