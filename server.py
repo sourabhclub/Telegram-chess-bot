@@ -267,7 +267,7 @@ def secure_event(event):
                 return {'ok': False, 'message': 'Invalid request.'}
             identity = token or sid
             if (not rate_allowed(('socket-total', identity), 360) or
-                    not rate_allowed(('socket-event', identity, event), EVENT_LIMITS.get(event, 120)) or
+                    not rate_allowed(('socket-event', identity, event), (min(EVENT_LIMITS.get(event, 120), 20) if event.startswith('v6_') else EVENT_LIMITS.get(event, 120))) or
                     (event == 'register_player' and not rate_allowed(('register-ip', _peer()), 300))):
                 if event != 'game_chat':
                     emit('action_error', {'action': event, 'message': 'Too many requests. Try again shortly.'})
@@ -275,7 +275,7 @@ def secure_event(event):
             # Isolate expensive reads and registration from gameplay events.
             if event in ('register_player', 'get_history', 'get_history_game',
                          'get_public_games', 'get_current_games', 'get_profile',
-                         'watch_game', 'join_private_invite'):
+                         'watch_game', 'join_private_invite', 'v6_profile_stats', 'v6_social_get', 'v6_social_action', 'v6_friend_challenge', 'v6_share_game'):
                 if not SOCKET_READ_SLOTS.acquire(blocking=False):
                     abuse_notice('socket_read_capacity')
                     if event == 'register_player':
@@ -437,6 +437,97 @@ def db_connect():
             PG_SLOTS.release()
 
 
+# V6 social, category ratings and opt-in sharing. All new database access is
+# outside the move loop; registered socket identity is the only authority.
+V6_CATEGORIES = ('Bullet', 'Blitz', 'Rapid', 'Classical')
+V6_CHALLENGES = {}
+V6_SOCIAL_KEY = secrets.token_bytes(32)
+
+def v6_category(control):
+    parsed = parse_control(control)
+    if not parsed:
+        return 'Rapid'
+    initial, increment = parsed
+    total = initial + 40 * increment
+    return 'Bullet' if total < 180 else 'Blitz' if total < 600 else 'Rapid' if total < 1800 else 'Classical'
+
+def v6_schema(conn, existing=None):
+    definitions = {
+        'arena_category_ratings': '''CREATE TABLE IF NOT EXISTS arena_category_ratings (
+          player_token TEXT NOT NULL, category TEXT NOT NULL, rating INTEGER NOT NULL DEFAULT 1200,
+          games INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0,
+          losses INTEGER NOT NULL DEFAULT 0, draws INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY(player_token,category))''',
+        'arena_category_games': '''CREATE TABLE IF NOT EXISTS arena_category_games (
+          game_id TEXT PRIMARY KEY, category TEXT NOT NULL)''',
+        'arena_friend_codes': '''CREATE TABLE IF NOT EXISTS arena_friend_codes (
+          player_token TEXT PRIMARY KEY, public_code TEXT NOT NULL UNIQUE)''',
+        'arena_friends': '''CREATE TABLE IF NOT EXISTS arena_friends (
+          player_a TEXT NOT NULL, player_b TEXT NOT NULL, requested_by TEXT NOT NULL,
+          accepted INTEGER NOT NULL DEFAULT 0, created DOUBLE PRECISION NOT NULL,
+          PRIMARY KEY(player_a,player_b))''',
+        'arena_shared_replays': '''CREATE TABLE IF NOT EXISTS arena_shared_replays (
+          share_code TEXT PRIMARY KEY, history_id BIGINT NOT NULL, owner_token TEXT NOT NULL,
+          created DOUBLE PRECISION NOT NULL, UNIQUE(history_id,owner_token))'''
+    }
+    for table, sql in definitions.items():
+        if existing is None or table not in existing:
+            conn.execute(sql)
+    if existing is None or 'arena_friends' not in existing:
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_arena_friend_b ON arena_friends(player_b)')
+
+def v6_rate_completed(game_id, game, result):
+    if not game.get('rated', True) or result not in ('1-0', '0-1', '1/2-1/2'):
+        return
+    cat = v6_category(game.get('control'))
+    w, b = game['white_token'], game['black_token']
+    score = 1.0 if result == '1-0' else 0.0 if result == '0-1' else .5
+    # Separate transaction and idempotency key, preserving legacy overall Elo.
+    try:
+        with db_connect() as conn:
+            marker = conn.execute('INSERT INTO arena_category_games(game_id,category) VALUES(?,?) ON CONFLICT(game_id) DO NOTHING', (game_id,cat))
+            if marker.rowcount != 1:
+                return
+            values = {}
+            for token in sorted((w,b)):
+                conn.execute('INSERT INTO arena_category_ratings(player_token,category) VALUES(?,?) ON CONFLICT(player_token,category) DO NOTHING',(token,cat))
+                suffix = ' FOR UPDATE' if USE_POSTGRES else ''
+                row = conn.execute('SELECT rating FROM arena_category_ratings WHERE player_token=? AND category=?'+suffix,(token,cat)).fetchone()
+                values[token] = int(row['rating'])
+            delta = round(24*(score-1/(1+10**((values[b]-values[w])/400))))
+            for token, sc, change in [(w,score,delta),(b,1-score,-delta)]:
+                conn.execute('UPDATE arena_category_ratings SET rating=rating+?,games=games+1,wins=wins+?,losses=losses+?,draws=draws+? WHERE player_token=? AND category=?',
+                             (change,int(sc==1),int(sc==0),int(sc==.5),token,cat))
+    except Exception:
+        app.logger.exception('Category rating update could not complete')
+
+def v6_public_code(conn, token):
+    row=conn.execute('SELECT public_code FROM arena_friend_codes WHERE player_token=?',(token,)).fetchone()
+    if row:
+        return row['public_code']
+    code=secrets.token_urlsafe(9)
+    conn.execute('INSERT INTO arena_friend_codes(player_token,public_code) VALUES(?,?) ON CONFLICT(player_token) DO NOTHING',(token,code))
+    row=conn.execute('SELECT public_code FROM arena_friend_codes WHERE player_token=?',(token,)).fetchone()
+    return row['public_code']
+
+def v6_pair(a,b):
+    return tuple(sorted((a,b)))
+
+def v6_online(token):
+    return bool(SESSIONS.get(token))
+
+def v6_membership(conn, a, b):
+    x,y=v6_pair(a,b)
+    return conn.execute('SELECT requested_by,accepted FROM arena_friends WHERE player_a=? AND player_b=?',(x,y)).fetchone()
+
+def v6_cleanup_challenges():
+    now=time.monotonic()
+    for cid in list(V6_CHALLENGES):
+        if V6_CHALLENGES[cid]['expires']<=now:
+            V6_CHALLENGES.pop(cid,None)
+
+
+
 def init_db():
     with db_connect() as conn:
         if USE_POSTGRES:
@@ -531,6 +622,7 @@ def init_db():
             invite_columns = {row['name'] for row in conn.execute('PRAGMA table_info(telegram_invites)').fetchall()}
             if 'settings_setter' not in invite_columns:
                 conn.execute('ALTER TABLE telegram_invites ADD COLUMN settings_setter TEXT')
+        v6_schema(conn, existing_columns if USE_POSTGRES else None)
         for statement in (
             'CREATE INDEX IF NOT EXISTS idx_history_white_id ON history(white_token,id)',
             'CREATE INDEX IF NOT EXISTS idx_history_black_id ON history(black_token,id)',
@@ -1021,6 +1113,8 @@ def finish_game(game_id, game, result):
             else:
                 delta = 0
 
+        v6_rate_completed(game_id, game, result)
+
         with PLAYER_CACHE_LOCK:
             PLAYER_CACHE.pop(white_token, None)
             PLAYER_CACHE.pop(black_token, None)
@@ -1244,7 +1338,7 @@ def register_player(data):
         emit('session_ready', {'profile': player_profile, 'challenge_action_v1': True})
         requested_game_id = (data or {}).get('resume_game_id', '')
         game_id, game = game_for_player(token)
-        if game_id and (not requested_game_id or requested_game_id == game_id):
+        if game_id:
             join_room(game_id, sid=sid)
             emit('resume_game', game_payload(game_id, game, token))
             emit('chat_history', list(game['chat']))
@@ -1485,7 +1579,7 @@ def game_chat(data):
         else:
             save_active_game(game_id, game)
 
-        socketio.emit('chat_message', entry, to=game_id, skip_sid=sid)
+        socketio.emit('chat_message', {**entry, 'game_id': game_id}, to=game_id, skip_sid=sid)
         return {'ok': True, 'message': 'Message delivered.', 'entry': entry}
     except Exception:
         app.logger.exception('Chat message processing failed for game %s', game_id)
@@ -1565,10 +1659,17 @@ def get_history():
     if not token:
         return
     with db_connect() as conn:
-        rows = conn.execute('''SELECT id,game_id,white_name,black_name,result,pgn,control,created,final_fen,white_rating,black_rating,rated
+        rows = conn.execute('''SELECT id,game_id,white_name,black_name,result,pgn,control,created,final_fen,white_rating,black_rating,rated,white_token,black_token
                                FROM history WHERE white_token=? OR black_token=?
                                ORDER BY id DESC LIMIT 50''', (token, token)).fetchall()
-    emit('history_data', [dict(row) for row in rows])
+    result=[]
+    for row in rows:
+        item=dict(row);w=item.pop('white_token');b=item.pop('black_token')
+        item['my_color']='w' if w==token else 'b'
+        opponent=b if w==token else w
+        item['opponent_key']=hmac.new(V6_SOCIAL_KEY,opponent.encode(),hashlib.sha256).hexdigest()[:24] if isinstance(opponent,str) and opponent else None
+        result.append(item)
+    emit('history_data',result)
 
 
 @secure_event('get_public_games')
@@ -1740,6 +1841,7 @@ def get_history_game(data):
         except Exception:
             pass
         # Player tokens are credentials, not public history fields.
+        item['my_color']='w' if item.get('white_token')==token else 'b'
         item.pop('white_token', None)
         item.pop('black_token', None)
         emit('history_game_data', item)
@@ -1774,6 +1876,150 @@ def disconnect(reason=None):
 
 socketio.start_background_task(timer_worker)
 socketio.start_background_task(persistence_worker)
+
+@secure_event('v6_profile_stats')
+def v6_profile_stats():
+    token=SID_TOKENS.get(request.sid)
+    with db_connect() as conn:
+        rows=conn.execute('SELECT category,rating,games,wins,losses,draws FROM arena_category_ratings WHERE player_token=?',(token,)).fetchall()
+    return {'ok':True,'ratings':[dict(r) for r in rows]}
+
+@secure_event('v6_social_get')
+def v6_social_get():
+    token=SID_TOKENS.get(request.sid)
+    with db_connect() as conn:
+        own_code=v6_public_code(conn,token)
+        rows=conn.execute('''SELECT f.player_a,f.player_b,f.requested_by,f.accepted,f.created,
+            p.username,p.rating,c.public_code
+            FROM arena_friends f JOIN players p ON p.token=CASE WHEN f.player_a=? THEN f.player_b ELSE f.player_a END
+            JOIN arena_friend_codes c ON c.player_token=p.token
+            WHERE f.player_a=? OR f.player_b=? ORDER BY f.created DESC LIMIT 100''',(token,token,token)).fetchall()
+    friends=[]
+    for row in rows:
+        other=row['player_b'] if row['player_a']==token else row['player_a']
+        friends.append({'code':row['public_code'],'name':row['username'],'rating':row['rating'],'online':v6_online(other),
+                        'status':'accepted' if row['accepted'] else 'outgoing' if row['requested_by']==token else 'incoming'})
+    with STATE_LOCK:
+        v6_cleanup_challenges()
+        offers=[{'id':cid,'name':offer['name'],'control':offer['prefs']['control'],'rated':offer['prefs']['rated'],'side':offer['prefs']['side']}
+                for cid,offer in V6_CHALLENGES.items() if offer['to']==token]
+    return {'ok':True,'code':own_code,'friends':friends,'offers':offers}
+
+@secure_event('v6_social_action')
+def v6_social_action(data):
+    token=SID_TOKENS.get(request.sid)
+    code=data.get('code','')
+    action=data.get('action')
+    if not isinstance(code,str) or not re.fullmatch(r'[A-Za-z0-9_-]{12}',code) or action not in ('add','accept','remove'):
+        return {'ok':False,'message':'Invalid friend request.'}
+    with db_connect() as conn:
+        v6_public_code(conn,token)
+        row=conn.execute('SELECT player_token FROM arena_friend_codes WHERE public_code=?',(code,)).fetchone()
+        if not row or row['player_token']==token:
+            return {'ok':False,'message':'Friend code is invalid.'}
+        other=row['player_token']
+        a,b=v6_pair(token,other)
+        current=v6_membership(conn,token,other)
+        if action=='add':
+            if current:
+                return {'ok':True,'message':'Friend request already exists.'}
+            for person in (token,other):
+                count=conn.execute('SELECT COUNT(*) AS n FROM arena_friends WHERE player_a=? OR player_b=?',(person,person)).fetchone()['n']
+                if count>=100:
+                    return {'ok':False,'message':'Friend limit reached.'}
+            conn.execute('INSERT INTO arena_friends(player_a,player_b,requested_by,created) VALUES(?,?,?,?) ON CONFLICT(player_a,player_b) DO NOTHING',(a,b,token,time.time()))
+        elif action=='accept':
+            if not current or current['requested_by']==token:
+                return {'ok':False,'message':'No incoming friend request.'}
+            conn.execute('UPDATE arena_friends SET accepted=1 WHERE player_a=? AND player_b=? AND requested_by<>?',(a,b,token))
+        else:
+            conn.execute('DELETE FROM arena_friends WHERE player_a=? AND player_b=?',(a,b))
+    return {'ok':True,'message':'Friend list updated.'}
+
+@secure_event('v6_friend_challenge')
+def v6_friend_challenge(data):
+    token=SID_TOKENS.get(request.sid)
+    action=data.get('action')
+    if action=='send':
+        code=data.get('code','')
+        prefs=_challenge_settings(data)
+        if not prefs or not isinstance(code,str) or not re.fullmatch(r'[A-Za-z0-9_-]{12}',code):
+            return {'ok':False,'message':'Invalid challenge settings.'}
+        with db_connect() as conn:
+            row=conn.execute('SELECT player_token FROM arena_friend_codes WHERE public_code=?',(code,)).fetchone()
+            if not row:
+                return {'ok':False,'message':'Friend unavailable.'}
+            other=row['player_token']
+            member=v6_membership(conn,token,other)
+            if not member or not member['accepted']:
+                return {'ok':False,'message':'Accept the friend request first.'}
+        name=get_player(token)['username']
+        with STATE_LOCK:
+            v6_cleanup_challenges()
+            if not v6_online(other) or game_for_player(token)[0] or game_for_player(other)[0]:
+                return {'ok':False,'message':'Both players must be online and available.'}
+            if token in WAITING or other in WAITING or len(V6_CHALLENGES)>=200 or any(o['from']==token for o in V6_CHALLENGES.values()):
+                return {'ok':False,'message':'A challenge or search is already pending.'}
+            cid=secrets.token_urlsafe(12)
+            V6_CHALLENGES[cid]={'from':token,'to':other,'prefs':prefs,'name':name,'expires':time.monotonic()+120}
+        return {'ok':True,'message':'Challenge sent. Ask your friend to open Friends and refresh within two minutes.'}
+    if action not in ('accept','decline'):
+        return {'ok':False,'message':'Invalid challenge action.'}
+    cid=data.get('id','')
+    if not isinstance(cid,str) or not re.fullmatch(r'[A-Za-z0-9_-]{16}',cid):
+        return {'ok':False,'message':'Invalid challenge.'}
+    with STATE_LOCK:
+        v6_cleanup_challenges()
+        offer=V6_CHALLENGES.get(cid)
+        if not offer or offer['to']!=token:
+            return {'ok':False,'message':'Challenge expired or unavailable.'}
+        if action=='decline':
+            V6_CHALLENGES.pop(cid,None)
+            return {'ok':True,'message':'Challenge declined.'}
+        sender=offer['from']
+        if not v6_online(sender) or not v6_online(token) or game_for_player(sender)[0] or game_for_player(token)[0] or sender in WAITING or token in WAITING:
+            return {'ok':False,'message':'A player is no longer available.'}
+        with db_connect() as conn:
+            member=v6_membership(conn,sender,token)
+            if not member or not member['accepted']:
+                V6_CHALLENGES.pop(cid,None)
+                return {'ok':False,'message':'Friendship no longer active.'}
+        prefs=offer['prefs']
+        opposite={'white':'black','black':'white','random':'random'}[prefs['side']]
+        start_game(sender,token,prefs,{**prefs,'side':opposite},SESSIONS[sender],SESSIONS[token])
+        V6_CHALLENGES.pop(cid,None)
+    return {'ok':True,'message':'Match started.'}
+
+@secure_event('v6_share_game')
+def v6_share_game(data):
+    token=SID_TOKENS.get(request.sid)
+    row_id=data.get('id')
+    if type(row_id) is not int or row_id<1:
+        return {'ok':False,'message':'Invalid game record.'}
+    with db_connect() as conn:
+        item=conn.execute('SELECT id FROM history WHERE id=? AND (white_token=? OR black_token=?)',(row_id,token,token)).fetchone()
+        if not item:
+            return {'ok':False,'message':'Game not available.'}
+        if data.get('revoke') is True:
+            conn.execute('DELETE FROM arena_shared_replays WHERE history_id=? AND owner_token=?',(row_id,token))
+            return {'ok':True,'message':'Share link revoked.'}
+        code=secrets.token_urlsafe(18)
+        conn.execute('INSERT INTO arena_shared_replays(share_code,history_id,owner_token,created) VALUES(?,?,?,?) ON CONFLICT(history_id,owner_token) DO NOTHING',(code,row_id,token,time.time()))
+        row=conn.execute('SELECT share_code FROM arena_shared_replays WHERE history_id=? AND owner_token=?',(row_id,token)).fetchone()
+    return {'ok':True,'code':row['share_code']}
+
+@app.get('/telegram/shared/<code>')
+def v6_shared_replay(code):
+    if not re.fullmatch(r'[A-Za-z0-9_-]{24}',code):
+        return jsonify({'error':'Replay not found'}),404
+    with db_connect() as conn:
+        row=conn.execute('''SELECT h.white_name,h.black_name,h.result,h.pgn,h.control,h.created,h.final_fen,h.rated
+          FROM arena_shared_replays s JOIN history h ON h.id=s.history_id WHERE s.share_code=?''',(code,)).fetchone()
+    if not row:
+        return jsonify({'error':'Replay not found'}),404
+    item=dict(row);item['shared']=True
+    return jsonify(item)
+
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', '5000'))
