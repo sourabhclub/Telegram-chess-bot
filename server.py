@@ -44,22 +44,18 @@ app.config.update(MAX_CONTENT_LENGTH=256 * 1024, DEBUG=False, PROPAGATE_EXCEPTIO
 RATE_LOCK = threading.Lock()
 RATE_BUCKETS = {}
 RATE_MAX_KEYS = 20000
-RATE_NEXT_SWEEP = 0.0
 
 
 def rate_allowed(key, limit, window=60):
-    global RATE_NEXT_SWEEP
     now = time.monotonic()
     with RATE_LOCK:
-        # Sweep at most once per five seconds, even under a key-cardinality flood.
-        if now >= RATE_NEXT_SWEEP:
-            for stale in [k for k, v in RATE_BUCKETS.items() if now >= v[0]]:
-                RATE_BUCKETS.pop(stale, None)
-            RATE_NEXT_SWEEP = now + 5
         entry = RATE_BUCKETS.get(key)
         if entry is None or now >= entry[0]:
-            if key not in RATE_BUCKETS and len(RATE_BUCKETS) >= RATE_MAX_KEYS:
-                return False
+            if len(RATE_BUCKETS) >= RATE_MAX_KEYS:
+                for stale in [k for k, v in RATE_BUCKETS.items() if now >= v[0]]:
+                    RATE_BUCKETS.pop(stale, None)
+                if key not in RATE_BUCKETS and len(RATE_BUCKETS) >= RATE_MAX_KEYS:
+                    return False
             RATE_BUCKETS[key] = (now + window, 1)
             return True
         if entry[1] >= limit:
@@ -83,12 +79,7 @@ def protect_http():
         return '', 204
     if request.path == '/telegram/webhook':
         return None  # authenticated and bounded separately in launcher
-    if request.path == '/health':
-        if not rate_allowed(('health', _peer()), 120):
-            return jsonify({'error': 'rate_limited'}), 429, {'Retry-After': '60'}
     if request.path.startswith('/telegram/'):
-        if request.path == '/telegram/auth' and not rate_allowed(('auth-ip', _peer()), 120):
-            return jsonify({'error': 'rate_limited'}), 429, {'Retry-After': '60'}
         if not rate_allowed(('http', _peer()), 600):
             return jsonify({'error': 'rate_limited'}), 429, {'Retry-After': '60'}
         if request.path == '/telegram/auth' and request.content_length is not None and request.content_length > 16384:
@@ -170,11 +161,6 @@ def secure_event(event):
         def guarded(*args):
             sid = request.sid
             token = SID_TOKENS.get(sid)
-            # Count invalid/unauthenticated requests before emitting error packets.
-            # A per-peer aggregate also bounds traffic spread over many socket IDs.
-            if (not rate_allowed(('socket-peer', _peer()), 3000) or
-                    not rate_allowed(('socket-ingress', sid), 480)):
-                return {'ok': False, 'message': 'Too many requests. Try again shortly.'}
             if event != 'register_player':
                 if not token or SID_EXPIRES.get(sid, float('inf')) <= time.time():
                     emit('error_message', {'message': 'Session expired or unavailable. Reopen Chess Arena.'})
@@ -408,15 +394,7 @@ def init_db():
             invite_columns = {row['name'] for row in conn.execute('PRAGMA table_info(telegram_invites)').fetchall()}
             if 'settings_setter' not in invite_columns:
                 conn.execute('ALTER TABLE telegram_invites ADD COLUMN settings_setter TEXT')
-        # Additive migration: no existing player/game/session records are changed.
-        conn.execute('CREATE TABLE IF NOT EXISTS telegram_login_replays ('
-                     'fingerprint TEXT PRIMARY KEY, retry_hash TEXT NOT NULL, '
-                     'session_token TEXT NOT NULL, expires DOUBLE PRECISION NOT NULL)')
-        conn.execute('CREATE TABLE IF NOT EXISTS telegram_webhook_replays ('
-                     'update_id BIGINT PRIMARY KEY, expires DOUBLE PRECISION NOT NULL)')
         for statement in (
-            'CREATE INDEX IF NOT EXISTS idx_login_replay_expiry ON telegram_login_replays(expires)',
-            'CREATE INDEX IF NOT EXISTS idx_webhook_replay_expiry ON telegram_webhook_replays(expires)',
             'CREATE INDEX IF NOT EXISTS idx_history_white_id ON history(white_token,id)',
             'CREATE INDEX IF NOT EXISTS idx_history_black_id ON history(black_token,id)',
             'CREATE INDEX IF NOT EXISTS idx_history_game_id ON history(game_id)',
@@ -1608,7 +1586,7 @@ if __name__ == '__main__':
 
 
 # ---------------- Telegram private invitation / persistent game API ----------------
-def _telegram_user_from_init_data(init_data, with_replay=False):
+def _telegram_user_from_init_data(init_data):
     from urllib.parse import parse_qsl
     if not isinstance(init_data, str) or not init_data or len(init_data) > 12000 or not os.environ.get('TELEGRAM_BOT_TOKEN'):
         raise ValueError('telegram_auth_required')
@@ -1631,45 +1609,7 @@ def _telegram_user_from_init_data(init_data, with_replay=False):
     user = json.loads(values.get('user', '{}'))
     if not isinstance(user, dict) or type(user.get('id')) is not int or not 0 < user['id'] < 2**63:
         raise ValueError('telegram_user_missing')
-    if with_replay:
-        # The verified signature is canonical across parameter ordering/encoding.
-        return user, supplied_hash, auth_date + 3660
     return user
-
-
-class LoginReplayRejected(Exception):
-    pass
-
-
-def issue_telegram_session(user, fingerprint, expires, retry_nonce):
-    # Only a client holding the same independent random nonce may retry an exchange.
-    # Store a digest, never the original nonce or signed initData.
-    retry_hash = hashlib.sha256(retry_nonce.encode()).hexdigest()
-    session_token = 'ts:' + secrets.token_urlsafe(32)
-    now = time.time()
-    with db_connect() as conn:
-        conn.execute('DELETE FROM telegram_login_replays WHERE expires<=?', (now,))
-        inserted = conn.execute(
-            'INSERT INTO telegram_login_replays(fingerprint,retry_hash,session_token,expires) '
-            'VALUES(?,?,?,?) ON CONFLICT(fingerprint) DO NOTHING',
-            (fingerprint, retry_hash, session_token, expires)).rowcount
-        if not inserted:
-            existing = conn.execute('SELECT retry_hash,session_token FROM telegram_login_replays WHERE fingerprint=?',
-                                    (fingerprint,)).fetchone()
-            if not existing or not hmac.compare_digest(existing['retry_hash'], retry_hash):
-                raise LoginReplayRejected()
-            session_token = existing['session_token']
-            row = conn.execute('SELECT p.* FROM telegram_sessions s JOIN players p ON p.token=s.player_token '
-                               'WHERE s.session_token=? AND s.expires>? AND s.player_token=?',
-                               (session_token, now, 'tg:' + str(user['id']))).fetchone()
-            if row is None:
-                raise LoginReplayRejected()
-            token, player = row['token'], dict(row)
-        else:
-            token, player = _upsert_telegram_player(conn, user['id'], user.get('first_name', ''), user.get('photo_url', ''), user.get('last_name', ''))
-            conn.execute('INSERT INTO telegram_sessions(session_token,player_token,expires) VALUES(?,?,?)',
-                         (session_token, token, now + 86400))
-    return session_token, token, player
 
 
 @app.post('/telegram/auth')
@@ -1678,28 +1618,24 @@ def telegram_auth():
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
             raise ValueError('invalid_payload')
-        user, fingerprint, expires = _telegram_user_from_init_data(body.get('initData', ''), with_replay=True)
-        retry_nonce = body.get('retryNonce')
-        if retry_nonce is None:
-            # Allow an old cached frontend one exchange, without replayable retries.
-            retry_nonce = secrets.token_hex(32)
-        if not isinstance(retry_nonce, str) or not re.fullmatch(r'[0-9a-f]{64}', retry_nonce):
-            raise ValueError('invalid_retry_nonce')
+        user = _telegram_user_from_init_data(body.get('initData', ''))
     except (ValueError, TypeError, AttributeError):
         return jsonify({'error': 'telegram_verification_failed'}), 401
     try:
         if not rate_allowed(('telegram-login', user['id']), 12):
             return jsonify({'error': 'rate_limited'}), 429, {'Retry-After': '60'}
-        session_token, token, player = issue_telegram_session(user, fingerprint, expires, retry_nonce)
+        session_token = 'ts:' + secrets.token_urlsafe(32)
+        with db_connect() as conn:
+            token, player = _upsert_telegram_player(conn, user['id'], user.get('first_name', ''), user.get('photo_url', ''), user.get('last_name', ''))
+            conn.execute('INSERT INTO telegram_sessions(session_token,player_token,expires) VALUES(?,?,?)',
+                         (session_token, token, time.time() + 86400))
         with PLAYER_CACHE_LOCK:
             PLAYER_CACHE.pop(token, None)
         profile = {key: player[key] for key in ('username', 'rating', 'avatar', 'games', 'wins', 'losses', 'draws')}
         profile['avatar'] = safe_avatar(profile['avatar'])
         return jsonify({'player_token': session_token, 'profile': profile, 'telegram_id': user['id']})
-    except LoginReplayRejected:
-        return jsonify({'error': 'telegram_replay_rejected'}), 409
     except Exception:
-        app.logger.error('Telegram login storage unavailable')
+        app.logger.exception('Telegram login storage unavailable')
         return jsonify({'error': 'database_temporarily_unavailable'}), 503
 
 

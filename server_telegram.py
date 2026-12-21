@@ -26,7 +26,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from flask import jsonify, request
 from telegram import Update
 
-from server import app, socketio, create_telegram_invite_for_user, rate_allowed, db_connect
+from server import app, socketio, create_telegram_invite_for_user, rate_allowed
 from bot import BOT_TOKEN, MINI_APP_URL, build_application
 
 logging.basicConfig(
@@ -51,7 +51,6 @@ bot_start_seconds = None
 UPDATE_LOCK = threading.Lock()
 RECENT_UPDATES = OrderedDict()
 UPDATE_TTL = 3600
-DURABLE_UPDATE_TTL = 7 * 86400
 UPDATE_MAX = 10000
 DIAGNOSTICS_TOKEN = os.environ.get('SECURITY_DIAGNOSTICS_TOKEN', '').strip()
 
@@ -135,17 +134,9 @@ def telegram_webhook():
             return jsonify({"ok": False, "error": "queue_busy"}), 503
         future = None
         try:
-            with db_connect() as conn:
-                wall_time = time.time()
-                conn.execute('DELETE FROM telegram_webhook_replays WHERE expires<=?', (wall_time,))
-                claimed = conn.execute('INSERT INTO telegram_webhook_replays(update_id,expires) '
-                                       'VALUES(?,?) ON CONFLICT(update_id) DO NOTHING',
-                                       (update_id, wall_time + DURABLE_UPDATE_TTL)).rowcount
-                if not claimed:
-                    return jsonify({"ok": True})
-                update = Update.de_json(payload, bot_application.bot)
-                future = asyncio.run_coroutine_threadsafe(bot_application.update_queue.put(update), bot_loop)
-                future.result(timeout=3)
+            update = Update.de_json(payload, bot_application.bot)
+            future = asyncio.run_coroutine_threadsafe(bot_application.update_queue.put(update), bot_loop)
+            future.result(timeout=3)
         except FutureTimeout:
             if future is not None:
                 future.cancel()
