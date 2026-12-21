@@ -552,6 +552,149 @@ body {
 </style>
 <style>
 #botPage .pro-controls{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:10px 0;color:#c3d3df}#botPage .pro-controls label{font-size:13px;font-weight:700}#botPage .pro-controls select{flex:1;min-width:135px;background:#132838;color:#e9f0f5;border:1px solid #3d576a;padding:9px}#botPage .pro-controls button{flex:1;min-height:38px;font-size:12px;margin:0}#botPage .pro-progress{height:7px;width:100%;accent-color:#8eac7e;display:block;margin:6px 0 2px}#botPage .pro-note{font-size:12px;line-height:1.5;color:#aabecb;overflow-wrap:anywhere}#botPage .pro-eval{display:flex;height:15px;border:1px solid #8295a4;border-radius:6px;overflow:hidden;background:#263d4e;margin:8px 0}#botPage .pro-eval span{background:#eef0e9;width:50%;transition:width .15s}#botPage .pro-review-info{color:#dce7ed;font-size:13px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}#botPage .pro-phase{width:100%;border-collapse:collapse;font-size:12px;color:#dce7ed}#botPage .pro-phase td,#botPage .pro-phase th{padding:8px 3px;border-bottom:1px solid #32485a;text-align:center}#botPage .pro-phase td:first-child,#botPage .pro-phase th:first-child{text-align:left}#botPage #analysisGraphLarge{cursor:crosshair;touch-action:pan-y}#botPage #analysisVariations{margin:8px 0}#botPage #analysisPracticeMove{min-width:0;flex:1;background:#132838;color:#e9f0f5}#botPage #analysisCriticalList{display:flex;flex-wrap:wrap;gap:6px}#botPage #analysisCriticalList button{margin:0;font-size:12px;min-height:36px}
+</style>
+<style>
+/* Lab V5 gameplay-only palette. The original site theme remains available for
+   the drawer, lobby, history, settings, Bot setup and Analysis. */
+:root{--arena-play-bg:#101915;--arena-play-panel:#1b2821;--arena-play-border:#31473a;--arena-play-text:#f4f3e9;--arena-play-muted:#a6b6a8;--arena-play-green:#93b575;--arena-play-gold:#e1c27f;--arena-play-gradient:radial-gradient(ellipse at top,#20362a,#101915 65%)}
+:root[data-theme] body{background:var(--arena-play-gradient);color:var(--arena-play-text)}
+#gamePage{background:transparent;color:var(--arena-play-text)}
+:root[data-theme] .app-header{background:#17261e;border-color:var(--arena-play-border);color:var(--arena-play-text)}
+:root[data-theme] .app-header .icon-btn{color:var(--arena-play-text)!important}
+.app-header .brand-mark{color:var(--arena-play-green)}
+:root[data-theme] .app-header .online-pill{background:#22342a;border-color:var(--arena-play-border);color:var(--arena-play-muted)}
+:root[data-theme] #status{background:#22342a;color:var(--arena-play-text);border:1px solid var(--arena-play-border);border-left:3px solid var(--arena-play-green)}
+:root[data-theme] #gamePage #settingsBtn{background:#293c30;color:var(--arena-play-text);border:1px solid #435948;box-shadow:none}
+#gamePage .game-actions #findBtn{background:#87ab68;color:#132014;border:1px solid #87ab68;box-shadow:none;font-weight:800}
+:root[data-theme] #gamePage .game-actions #flipBtn,:root[data-theme] #gamePage #rematchBtn{background:#293c30;color:var(--arena-play-text);border:1px solid #435948;box-shadow:none}
+:root[data-theme] #gamePage>.player-card{background:rgba(27,40,33,.72);color:var(--arena-play-text);border-color:var(--arena-play-border);box-shadow:none}
+:root[data-theme] #gamePage .player-avatar{background:#354b3a;border-color:var(--arena-play-border);color:var(--arena-play-text)}
+#gamePage .player-identity span,#gamePage #details{color:var(--arena-play-muted)}
+#gamePage .player-identity small{color:var(--arena-play-green)}
+:root[data-theme] #gamePage .player-clock{background:#26372c;color:var(--arena-play-text);border-color:transparent}
+:root[data-theme] #gamePage .player-clock.active{background:#e2e9d7;color:#18261b;border-color:transparent}
+#gamePage #board{border-color:#31473a}
+:root[data-theme] #bottom{background:#17261e;border-color:var(--arena-play-border);box-shadow:0 -3px 14px #0003}
+:root[data-theme] #bottom button{color:#cddbc9!important}
+:root[data-theme] #bottom button span{color:var(--arena-play-green)}
+:root[data-theme] #bottom button:active{background:#293c30}
+/* Bot gameplay only; no change to setup/analysis palette. */
+#botPage.arena-game-active{background:var(--arena-play-gradient);color:var(--arena-play-text)}
+#botPage.arena-game-active .bot-top{background:#17261e;border-color:var(--arena-play-border);color:var(--arena-play-text)}
+#botPage #botGame .bot-player{background:rgba(27,40,33,.72);border-color:var(--arena-play-border);color:var(--arena-play-text)}
+#botPage #botGame .bot-avatar{background:#354b3a;border-color:var(--arena-play-border)}
+#botPage #botGame .bot-player small{color:var(--arena-play-muted)}
+#botPage #botGame .bot-clock{background:#26372c;border-color:transparent;color:var(--arena-play-text)}
+#botPage #botGame .bot-clock.active{background:#e2e9d7;border-color:transparent;color:#18261b}
+#botPage #botGame #botBoard{border-color:#31473a}
+#botPage #botGame .bot-status{background:#22342a;color:var(--arena-play-text);border-left:3px solid var(--arena-play-green);border-radius:6px;padding:10px}
+#botPage #botGame .bot-actions button{background:#293c30;color:var(--arena-play-text);border-color:#435948}
+#botPage #botGame .bot-actions button span{color:var(--arena-play-green)}
+#botPage #botGame .bot-analysis-action{background:#87ab68;color:#132014;border-color:#87ab68;font-weight:800}
+/* Same square colors, only a soft, centered check glow. No hard square outline. */
+.arena-motion-board .square.light{--arena-square-base:#eeeed2}
+.arena-motion-board .square.dark{--arena-square-base:#769656}
+#board.arena-motion-board .square.check,#botPage #botBoard.arena-motion-board .square.check{
+ background:radial-gradient(circle at 50% 50%,#f04d47 8%,rgba(221,65,54,.87) 35%,rgba(190,47,41,.40) 63%,rgba(190,47,41,0) 100%),var(--arena-square-base)!important;
+ box-shadow:none!important;
+}
+/* Preserve compact three-line live player cards: metadata and status share a row,
+   the final row shows actual pieces captured by the player in this card. */
+#gamePage .arena-player-meta{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 6px;min-width:0;line-height:14px}
+#gamePage .arena-player-meta span,#gamePage .arena-player-meta small{white-space:nowrap}
+.arena-capture-strip{display:block;min-width:0;max-width:100%;min-height:14px;line-height:14px;font-family:Arial,'DejaVu Sans','Noto Sans Symbols 2',sans-serif;font-weight:500;color:var(--arena-play-muted)!important;font-size:13px!important;letter-spacing:.2px;white-space:normal;overflow-wrap:break-word}
+.arena-capture-strip[data-empty="true"]{font-size:11px!important;letter-spacing:0}
+#botPage #botGame .bot-player-main{flex:1;min-width:0}
+#botPage #botGame .bot-player-name{flex:1;min-width:0}
+#botPage #botGame .arena-capture-strip{margin-top:3px}
+</style>
+<style>
+/* Analysis: fine, fixed-size arrowheads with restrained gold and steel blue.
+   The paths stay clear of the destination piece centre. */
+#botPage #analysisArrowOverlay .played-arrow{stroke:#d6b273;stroke-width:7;stroke-linecap:round;fill:none;opacity:.98;stroke-dasharray:none}
+#botPage #analysisArrowOverlay .best-arrow{stroke:#77b7d0;stroke-width:6.5;stroke-linecap:round;fill:none;opacity:.98;stroke-dasharray:14 8}
+#botPage #analysisArrowOverlay .played-arrow-outline,#botPage #analysisArrowOverlay .best-arrow-outline{stroke:#23322d;stroke-width:10.5;stroke-linecap:round;fill:none;opacity:.75}
+#botPage #analysisArrowOverlay .best-arrow-outline{stroke-dasharray:14 8}
+#botPage .analysis-arrow-legend .played-key{background:#d6b273;height:4px;width:20px;border-radius:2px}
+#botPage .analysis-arrow-legend .best-key{height:4px;width:20px;border-radius:2px;background:repeating-linear-gradient(90deg,#77b7d0 0 7px,transparent 7px 11px)}
+/* Replay and analysis use the same soft check glow as live gameplay. */
+#replayBoard .square.light,#botPage #analysisBoard .square.light{--arena-square-base:#eeeed2}
+#replayBoard .square.dark,#botPage #analysisBoard .square.dark{--arena-square-base:#769656}
+#replayBoard .square.check,#botPage #analysisBoard .square.check{
+ background:radial-gradient(circle at 50% 50%,#f04d47 8%,rgba(221,65,54,.87) 35%,rgba(190,47,41,.40) 63%,rgba(190,47,41,0) 100%),var(--arena-square-base)!important;box-shadow:none!important
+}
+#replayBoard .square.last{background:#cdd26a!important}
+#replayBoard .square.last.check{background:radial-gradient(circle at 50% 50%,#f04d47 8%,rgba(221,65,54,.87) 35%,rgba(190,47,41,.40) 63%,rgba(190,47,41,0) 100%),var(--arena-square-base)!important}
+.replay-progress[data-check="true"]{color:#ba5148}
+:root[data-theme="dark"] .replay-progress[data-check="true"]{color:#ffac9e}
+/* Match result: restrained forest / antique gold, compact and mobile-first. */
+#resultModal{padding:12px;background:rgba(5,15,11,.76);backdrop-filter:none}
+#resultModal .result-modal-card{--result-accent:#dfc487;--result-line:#3b5143;width:min(100%,490px);max-height:calc(100dvh - 24px);padding:19px 18px 16px;overflow:auto;overscroll-behavior:contain;border:1px solid #5c654c;border-radius:21px;background:radial-gradient(ellipse at top,#294336 0,#17271f 45%,#121e19 100%);box-shadow:0 18px 44px #0007;color:#f4f3e9;text-align:left}
+#resultModal[data-outcome="loss"] .result-modal-card{--result-accent:#c4cdd1;--result-line:#42534e}
+#resultModal[data-outcome="draw"] .result-modal-card,#resultModal[data-outcome="neutral"] .result-modal-card{--result-accent:#bdcbb6}
+#resultModal .result-modal-kicker{font-size:10px;letter-spacing:1.8px;font-weight:750;color:#c0cbbd;margin:0 42px 16px 0;line-height:26px}
+#resultModal .result-modal-x{right:13px;top:13px;min-width:35px;width:35px;height:35px;min-height:35px;margin:0;background:#26372c!important;border:1px solid #4a5d4d!important;border-radius:11px;color:#d6e0d3!important;box-shadow:none}
+#resultModal .result-hero{display:flex;align-items:center;gap:13px;margin:2px 0 17px;min-width:0}
+#resultModal .result-modal-icon{box-shadow:inset 0 0 0 4px #192b22;flex:0 0 64px;width:64px;height:64px;border:1px solid var(--result-accent);border-radius:20px;background:linear-gradient(145deg,#314a39,#1a2b21);display:grid;place-items:center;font-family:Georgia,serif;font-size:35px;line-height:1;color:var(--result-accent);margin:0}
+#resultModal .result-hero-text{min-width:0;flex:1}
+#resultModal .result-hero h2{font-size:clamp(26px,7vw,34px);line-height:1.08;font-weight:850;letter-spacing:-.75px;margin:0 0 6px;color:var(--result-accent)}
+#resultModal .result-outcome-meta{display:flex;gap:5px 10px;align-items:center;flex-wrap:wrap}
+#resultModal #resultModalSubtitle{font-size:12px;color:#b8c8ba;line-height:1.35;margin:0;white-space:normal}
+#resultModal .result-reason{margin:0;padding:4px 8px;border:1px solid #58725b;background:#263b2e;color:#e5ebdb;font-size:11px;border-radius:6px;font-weight:700;text-transform:none;white-space:normal}
+#resultModal .result-players{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:7px;padding:14px 9px;margin:0 0 12px;background:#1b2d24;border:1px solid var(--result-line);border-radius:13px;align-items:center}
+#resultModal .result-player{gap:4px;min-width:0}
+#resultModal .result-player-avatar{width:48px;height:48px;flex-shrink:0;background:#354b3a;color:#dbe6d7;border:2px solid #597260}
+#resultModal .result-player[data-winner="true"] .result-player-avatar{border-color:var(--result-accent)}
+#resultModal .result-player-avatar img[hidden],#resultModal .result-player-avatar span[hidden]{display:none!important}
+#resultModal .result-player strong{max-width:100%;font-weight:750;font-size:13px;color:#f4f3e9}
+#resultModal .result-player-side{font-size:10px;color:#a6b6a8}
+#resultModal .result-player-rating{font-size:12px;color:#dce5d9;font-variant-numeric:tabular-nums}
+#resultModal .result-player-delta{background:#284835;color:#b3d8a3;border:1px solid #446a48;border-radius:5px;min-height:18px;padding:1px 6px;line-height:15px;font-size:11px;font-weight:800;font-variant-numeric:tabular-nums}
+#resultModal .result-player-delta[data-sign="negative"]{background:#402b2a;color:#f2afa5;border-color:#734640}
+#resultModal .result-player-delta[data-sign="zero"]{color:#c1cdbd;background:#26372d;border-color:#42584a}
+#resultModal .result-player-delta[hidden]{display:none!important}
+#resultModal .result-vs{font-size:clamp(17px,5vw,26px);line-height:1.08;font-weight:800;letter-spacing:-.5px;color:var(--result-accent);font-variant-numeric:tabular-nums;white-space:nowrap}
+#resultModal .result-stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin:0 0 13px;padding:10px 0;background:#14241b;border:1px solid var(--result-line);border-radius:11px;text-align:center}
+#resultModal .result-stat{min-width:0;padding:0 4px}
+#resultModal .result-stat+.result-stat{border-left:1px solid #3b5143}
+#resultModal .result-stat strong{font-size:18px;font-weight:800;line-height:23px;color:#f1f4e9;overflow-wrap:anywhere}
+#resultModal .result-stat span{font-size:10px;color:#a6b6a8}
+#resultModal .result-modal-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+#resultModal .result-modal-actions button{font-size:13px;line-height:1.25;padding:10px 5px;min-height:44px;white-space:normal;margin:0;border-radius:9px;box-shadow:none;color:#132014;background:#91ae79;border:1px solid #91ae79;font-weight:800}
+#resultModal .result-modal-actions #resultRematchBtn,#resultModal .result-modal-actions #resultAcceptRematchBtn{grid-column:1/-1}
+#resultModal .result-modal-actions .secondary{background:#293c30;color:#eaf0e2;border-color:#49604c}
+#resultModal .result-modal-actions button:disabled{opacity:.6}
+#resultModal #resultActionStatus{font-size:11px;color:#e6c7a3;margin:8px 1px 0;line-height:1.4;overflow-wrap:anywhere}
+#resultModal #resultActionStatus:empty{display:none}
+@media(max-width:355px){#resultModal{padding:9px}#resultModal .result-modal-card{max-height:calc(100dvh - 18px);padding:15px 12px}#resultModal .result-modal-icon{width:54px;height:54px;flex-basis:54px;font-size:29px}#resultModal .result-players{gap:4px;padding:11px 6px}#resultModal .result-player-avatar{width:42px;height:42px}#resultModal .result-player strong{font-size:11px}#resultModal .result-player-rating{font-size:11px}}
+@media(max-height:560px){#resultModal .result-modal-card{padding-top:12px;padding-bottom:12px}#resultModal .result-modal-kicker{margin-bottom:8px}#resultModal .result-hero{margin-bottom:10px}#resultModal .result-players{padding-top:9px;padding-bottom:9px;margin-bottom:8px}#resultModal .result-stats{margin-bottom:8px;padding:7px 0}}
+/* Menu: premium profile panel, original navigation actions, theme-aware rows. */
+:root[data-theme] #drawer{--drawer-bg:#f5f2e9;--drawer-ink:#27372f;--drawer-muted:#65766a;--drawer-line:#dce1d4;--drawer-row:#fffdf7;--drawer-icon:#e5ecdc;background:var(--drawer-bg);color:var(--drawer-ink);width:min(88vw,390px);padding:11px 12px calc(72px + env(safe-area-inset-bottom));border-right:1px solid var(--drawer-line);box-shadow:0 0 0 100vw #07130b80,8px 0 32px #0004}
+:root[data-theme="dark"] #drawer{--drawer-bg:#202b39;--drawer-ink:#edf2f6;--drawer-muted:#aebfc5;--drawer-line:#405365;--drawer-row:#293747;--drawer-icon:#394d4b}
+#drawer .drawer-top{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:42px;margin:0 2px 8px}
+#drawer .drawer-brand{display:flex;align-items:center;gap:7px;font-size:17px;font-weight:850;letter-spacing:-.15px;color:var(--drawer-ink);min-width:0}
+#drawer .drawer-brand span{color:#78966a;font-size:24px;line-height:1}
+#drawer .drawer-top .icon-btn{font-size:25px!important;width:36px;min-width:36px;min-height:36px;height:36px;padding:0!important;color:var(--drawer-ink)!important;flex:none}
+:root[data-theme] #drawer header.drawer-profile{margin:0 0 13px;padding:13px;border:1px solid #536751;border-radius:14px;background:radial-gradient(ellipse at top left,#304c39,#1a2b22 80%);color:#f4f3e9;box-shadow:none}
+#drawer #profileBox{margin:0 0 11px;gap:11px;min-width:0}
+#drawer #avatar{width:53px;height:53px;flex:0 0 53px;border:2px solid #c4ae77;background:#304939}
+#drawer .drawer-profile-info{min-width:0;flex:1}
+#drawer #profileBox .name{font-size:16px;color:#f4f3e9;font-weight:800;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#drawer #profileBox .rating{color:#d9c68f;font-size:12px;margin-top:4px;line-height:1.4}
+:root[data-theme] #drawer .drawer-profile .drawer-edit{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:36px;margin:0;padding:7px 10px;background:#293d2f;color:#f3f3e4;border:1px solid #516b51;border-radius:8px;font-size:12px;font-weight:700;box-shadow:none}
+#drawer .drawer-section{font-size:10px;line-height:14px;font-weight:800;letter-spacing:1.25px;text-transform:uppercase;color:var(--drawer-muted);margin:12px 5px 6px}
+#drawer .drawer-nav-group{background:var(--drawer-row);border:1px solid var(--drawer-line);border-radius:12px;padding:3px 5px;overflow:hidden}
+:root[data-theme] #drawer .drawer-entry.item{display:flex;align-items:center;gap:10px;width:100%;min-width:0;min-height:43px;margin:0;padding:6px 7px;background:transparent;border:0;border-radius:8px;box-shadow:none;color:var(--drawer-ink);font-size:14px;font-weight:650;text-align:left}
+:root[data-theme] #drawer .drawer-entry.item:active{background:var(--drawer-icon)}
+#drawer .drawer-entry+.drawer-entry{border-top:1px solid var(--drawer-line)!important}
+#drawer .drawer-icon{flex:0 0 29px;width:29px;height:29px;display:grid;place-items:center;background:var(--drawer-icon);border-radius:7px;color:#58794f;font-size:16px;line-height:1}
+:root[data-theme="dark"] #drawer .drawer-icon{color:#b3cda1}
+#drawer .drawer-entry-label{flex:1;min-width:0}
+#drawer .drawer-chevron{font-size:22px;line-height:1;color:var(--drawer-muted);margin-left:auto}
+#drawer .drawer-state{color:var(--drawer-muted);font-size:12px;font-weight:750;white-space:nowrap;max-width:45%;overflow:hidden;text-overflow:ellipsis}
+#drawer .drawer-connection{display:flex;align-items:center;gap:6px;color:var(--drawer-muted);font-size:11px;font-weight:600;margin:13px 6px 1px}
+#drawer .drawer-connection i{height:7px;width:7px;border-radius:50%;background:#9ca7a0}
+#drawer .drawer-connection[data-online="true"] i{background:#789f67}
 </style></head>
 <body>
 <div class="app-header">
@@ -567,14 +710,14 @@ body {
   <div class="game-actions" aria-label="Game controls"><button id="findBtn" onclick="findMatch()" disabled>▶ Find Opponent</button><button id="flipBtn" class="secondary flip-button" type="button" onclick="flipBoard()" aria-label="Flip board" title="Flip board">⟳</button></div>
   <section id="opponentCard" class="player-card" aria-label="Opponent">
     <div class="player-avatar"><img id="opponentAvatar" alt="" hidden><span id="opponentInitial">♟</span></div>
-    <div class="player-identity"><strong id="opponentName">Opponent</strong><span id="opponentMeta">— Elo</span><small id="opponentStatus">Waiting for opponent</small></div>
+    <div class="player-identity"><strong id="opponentName">Opponent</strong><div class="arena-player-meta"><span id="opponentMeta">— Elo</span><small id="opponentStatus">Waiting for opponent</small></div><span class="arena-capture-strip" id="opponentCaptures" data-empty="true">No captures</span></div>
     <div id="opponentClock" class="player-clock">--:--</div>
   </section>
   <div id="details"><span id="colorInfo">Color: —</span><span id="turnInfo">Turn: White</span></div>
   <div class="board-wrap"><div id="board" aria-label="Chess board"></div></div>
   <section id="myPlayerCard" class="player-card my-player-card" aria-label="Your player card">
     <div class="player-avatar"><img id="myAvatar" alt="" hidden><span id="myInitial">♙</span></div>
-    <div class="player-identity"><strong id="myName">You</strong><span id="myMeta">— Elo</span><small id="myStatus">Ready</small></div>
+    <div class="player-identity"><strong id="myName">You</strong><div class="arena-player-meta"><span id="myMeta">— Elo</span><small id="myStatus">Ready</small></div><span class="arena-capture-strip" id="myCaptures" data-empty="true">No captures</span></div>
     <div id="myClock" class="player-clock">--:--</div>
   </section>
   <div id="rematchOfferBanner" class="rematch-offer-banner" hidden><span id="rematchOfferText">Your opponent wants a rematch.</span><button type="button" onclick="acceptRematch()">Accept Rematch</button><button type="button" class="secondary" onclick="declineRematch()">Not now</button></div><div id="resultBanner" class="result-banner" hidden></div><button id="rematchBtn" class="secondary" style="display:none" onclick="requestRematch()">↻ Rematch</button>
@@ -599,10 +742,26 @@ body {
  <button onclick="openDrawer()"><span>☰</span>Menu</button><button id="resignBtn" disabled onclick="resignGame()"><span>⚑</span>Resign</button><button id="drawBtn" disabled onclick="offerDraw()"><span>½</span>Draw</button><button onclick="cancelAction()"><span>×</span>Cancel</button><button onclick="openMoves()"><span>▤</span>Moves</button><button onclick="openChat()"><span>◯</span>Chat</button>
 </div>
 <div id="drawer">
- <div class="drawer-close"><button class="icon-btn" onclick="closeDrawer()">×</button></div>
- <header><div id="profileBox"><img id="avatar" alt="Profile"><div><div class="name" id="username">Guest</div><div class="rating" id="rating">1200 Elo · 0 games</div></div></div><button class="secondary" onclick="editProfile()">Edit Profile</button></header>
- <div class="item" onclick="showLobby()">♙ &nbsp;Chess Lobby</div><div class="item" onclick="showPublicGames()">◎ &nbsp;Public Games</div><div class="item" onclick="showMyGames()">☷ &nbsp;My Games</div><div class="item" onclick="showCurrentGame()">▦ &nbsp;Current Game</div><div class="item" onclick="openBotSetup()">🤖 &nbsp;Play with Bot</div><div class="item" onclick="openGameAnalysis()">▤ &nbsp;Game Analysis</div><div class="item" onclick="toggleTheme()">◐ &nbsp;Theme: <b id="themeLabel">Light</b></div><div class="item" onclick="toggleSound()">◖ &nbsp;Sound: <b id="soundLabel">On</b></div>
- <div class="footer"><span>Chess Arena</span><span>Online</span></div>
+ <div class="drawer-top"><div class="drawer-brand"><span aria-hidden="true">♞</span>Chess Arena</div><button class="icon-btn" type="button" onclick="closeDrawer()" aria-label="Close menu">×</button></div>
+ <header class="drawer-profile">
+  <div id="profileBox"><img id="avatar" alt="Profile"><div class="drawer-profile-info"><div class="name" id="username">Guest</div><div class="rating" id="rating">1200 Elo · 0 games</div></div></div>
+  <button class="secondary drawer-edit" type="button" onclick="editProfile()">Edit Profile <span aria-hidden="true">›</span></button>
+ </header>
+ <div class="drawer-section">Games</div>
+ <nav class="drawer-nav-group" aria-label="Chess Arena games">
+  <button class="item drawer-entry" type="button" onclick="showLobby()"><span class="drawer-icon" aria-hidden="true">♙</span><span class="drawer-entry-label">Chess Lobby</span><span class="drawer-chevron" aria-hidden="true">›</span></button>
+  <button class="item drawer-entry" type="button" onclick="showPublicGames()"><span class="drawer-icon" aria-hidden="true">◎</span><span class="drawer-entry-label">Public Games</span><span class="drawer-chevron" aria-hidden="true">›</span></button>
+  <button class="item drawer-entry" type="button" onclick="showMyGames()"><span class="drawer-icon" aria-hidden="true">☷</span><span class="drawer-entry-label">My Games</span><span class="drawer-chevron" aria-hidden="true">›</span></button>
+  <button class="item drawer-entry" type="button" onclick="showCurrentGame()"><span class="drawer-icon" aria-hidden="true">▦</span><span class="drawer-entry-label">Current Game</span><span class="drawer-chevron" aria-hidden="true">›</span></button>
+  <button class="item drawer-entry" type="button" onclick="openBotSetup()"><span class="drawer-icon" aria-hidden="true">♞</span><span class="drawer-entry-label">Play with Bot</span><span class="drawer-chevron" aria-hidden="true">›</span></button>
+  <button class="item drawer-entry" type="button" onclick="openGameAnalysis()"><span class="drawer-icon" aria-hidden="true">▤</span><span class="drawer-entry-label">Game Analysis</span><span class="drawer-chevron" aria-hidden="true">›</span></button>
+ </nav>
+ <div class="drawer-section">Preferences</div>
+ <div class="drawer-nav-group">
+  <button class="item drawer-entry" type="button" onclick="toggleTheme()"><span class="drawer-icon" aria-hidden="true">◐</span><span class="drawer-entry-label">Theme</span><span class="drawer-state" id="themeLabel">Light</span></button>
+  <button class="item drawer-entry" type="button" onclick="toggleSound()"><span class="drawer-icon" aria-hidden="true">◖</span><span class="drawer-entry-label">Sound</span><span class="drawer-state" id="soundLabel">On</span></button>
+ </div>
+ <div id="drawerConnection" class="drawer-connection" data-online="false" role="status"><i aria-hidden="true"></i><span id="drawerConnectionText">Connecting</span></div>
 </div>
 <div id="panel" aria-live="polite">
  <div class="page-top"><button class="icon-btn" onclick="closePanel()">‹</button><h2 id="panelTitle">Moves</h2><button class="icon-btn" onclick="closePanel()">×</button></div>
@@ -641,9 +800,9 @@ body {
   <p class="bot-muted-note">Bot games are temporary and are not saved to Game History. Engine: Stockfish 19 Lite · GPLv3.</p>
  </div>
  <div id="botGame" class="bot-wrap" style="display:none">
-  <div class="bot-player" id="botOpponentCard"><div class="bot-player-main"><div class="bot-avatar">🤖</div><div class="bot-player-name">Stockfish <small><span id="botLevelLabel">Beginner</span> · <span id="botOpponentSideLabel">Black</span></small></div></div><span class="bot-clock" id="botOpponentClock">05:00</span></div>
+  <div class="bot-player" id="botOpponentCard"><div class="bot-player-main"><div class="bot-avatar">🤖</div><div class="bot-player-name">Stockfish <small><span id="botLevelLabel">Beginner</span> · <span id="botOpponentSideLabel">Black</span></small><span class="arena-capture-strip" id="botOpponentCaptures" data-empty="true">No captures</span></div></div><span class="bot-clock" id="botOpponentClock">05:00</span></div>
   <div id="botBoard" aria-label="Play with Bot chessboard"></div>
-  <div class="bot-player" id="botHumanCard"><div class="bot-player-main"><div class="bot-avatar">♙</div><div class="bot-player-name">You <small id="botSideLabel">White</small></div></div><span class="bot-clock" id="botHumanClock">05:00</span></div>
+  <div class="bot-player" id="botHumanCard"><div class="bot-player-main"><div class="bot-avatar">♙</div><div class="bot-player-name">You <small id="botSideLabel">White</small><span class="arena-capture-strip" id="botHumanCaptures" data-empty="true">No captures</span></div></div><span class="bot-clock" id="botHumanClock">05:00</span></div>
   <div class="bot-status" id="botStatus" role="status">Loading Stockfish engine…</div>
   <div class="bot-actions"><button type="button" id="botTakeBackBtn" onclick="takeBackBotMove()" disabled><span>↶</span>Take Back</button><button type="button" onclick="botResign()"><span>⚑</span>Resign</button><button type="button" onclick="botOfferDraw()"><span>½</span>Draw</button><button type="button" onclick="restartBotGame()"><span>↻</span>Restart</button><button type="button" onclick="openGameAnalysis()"><span>▥</span>Analysis</button></div>
   <button class="bot-analysis-action" type="button" onclick="openGameAnalysis()">▤ &nbsp; Analyse Game</button>
@@ -695,27 +854,28 @@ body {
 <div id="resultModal" class="result-modal" role="dialog" aria-modal="true" aria-labelledby="resultModalTitle" style="display:none">
  <div class="result-modal-card">
   <div class="result-modal-kicker">CHESS ARENA · MATCH COMPLETE</div>
-  <button class="result-modal-x" aria-label="Close result" onclick="closeResultModal()">×</button>
-  <div id="resultModalIcon" class="result-modal-icon">♛</div>
-  <h2 id="resultModalTitle">You Won!</h2>
-  <p id="resultModalSubtitle">You won the game.</p>
-  <div id="resultModalReason" class="result-reason">Checkmate</div>
+  <button class="result-modal-x" type="button" aria-label="Close result" onclick="closeResultModal()">×</button>
+  <div class="result-hero">
+   <div id="resultModalIcon" class="result-modal-icon" aria-hidden="true">♛</div>
+   <div class="result-hero-text"><h2 id="resultModalTitle">Match complete</h2><div class="result-outcome-meta"><p id="resultModalSubtitle"></p><div id="resultModalReason" class="result-reason">Game finished</div></div></div>
+  </div>
   <div class="result-players">
-   <div class="result-player"><div class="result-player-avatar"><img id="resultMeAvatar" alt="" hidden><span id="resultMeFallback">♙</span></div><strong id="resultMeName">You</strong><span id="resultMeRating" class="result-player-rating">1200 Elo (+0)</span></div>
-   <div class="result-vs">VS</div>
-   <div class="result-player"><div class="result-player-avatar"><img id="resultOpponentAvatar" alt="" hidden><span id="resultOpponentFallback">♞</span></div><strong id="resultOpponentName">Opponent</strong><span id="resultOpponentRating" class="result-player-rating">1200 Elo (+0)</span></div>
+   <div class="result-player" id="resultMeCard"><div class="result-player-avatar"><img id="resultMeAvatar" alt="" hidden><span id="resultMeFallback">♙</span></div><strong id="resultMeName">You</strong><span class="result-player-side" id="resultMeSide">White</span><span id="resultMeRating" class="result-player-rating">1200 Elo</span><span id="resultMeDelta" class="result-player-delta" hidden></span></div>
+   <div class="result-vs" id="resultScore" aria-label="Match score">–</div>
+   <div class="result-player" id="resultOpponentCard"><div class="result-player-avatar"><img id="resultOpponentAvatar" alt="" hidden><span id="resultOpponentFallback">♞</span></div><strong id="resultOpponentName">Opponent</strong><span class="result-player-side" id="resultOpponentSide">Black</span><span id="resultOpponentRating" class="result-player-rating">1200 Elo</span><span id="resultOpponentDelta" class="result-player-delta" hidden></span></div>
   </div>
   <div class="result-stats">
-   <div class="result-stat"><strong id="resultMoves">0</strong><span>Moves</span></div>
+   <div class="result-stat"><strong id="resultMoves">0</strong><span>Plies</span></div>
    <div class="result-stat"><strong id="resultControl">10+0</strong><span>Time control</span></div>
    <div class="result-stat"><strong id="resultMode">Rated</strong><span>Mode</span></div>
   </div>
   <div class="result-modal-actions">
-   <button id="resultRematchBtn" onclick="requestRematch()">↻ Rematch</button>
-   <button id="resultAcceptRematchBtn" onclick="acceptRematch()" style="display:none">✓ Accept Rematch</button>
-   <button class="secondary" onclick="closeResultModal();findMatch()">▶ Find Opponent</button>
-   <button class="secondary" type="button" onclick="analyseLatestFinishedGame()">▤ Analyse Game</button>
+   <button id="resultRematchBtn" type="button" onclick="requestRematch()">↻ Rematch</button>
+   <button id="resultAcceptRematchBtn" type="button" onclick="acceptRematch()" style="display:none">✓ Accept Rematch</button>
+   <button class="secondary" type="button" onclick="closeResultModal();findMatch()">▶ Find Opponent</button>
+   <button id="resultAnalyseBtn" class="secondary" type="button" onclick="analyseLatestFinishedGame()">▤ Analyse Game</button>
   </div>
+  <p id="resultActionStatus" role="status"></p>
  </div>
 </div>
 <div id="botPromotion" role="dialog" aria-modal="true" aria-label="Choose promotion piece"><p>Choose promotion:</p><div class="arena-promo-choices"><button type="button" onclick="promoteBot('q')" aria-label="Queen">♕</button><button type="button" onclick="promoteBot('r')" aria-label="Rook">♖</button><button type="button" onclick="promoteBot('b')" aria-label="Bishop">♗</button><button type="button" onclick="promoteBot('n')" aria-label="Knight">♘</button></div><button class="secondary arena-promo-close" type="button" onclick="cancelBotPromotion()">Cancel</button></div>
@@ -728,12 +888,12 @@ const $=id=>document.getElementById(id);
 const statusBox=$('status'),boardBox=$('board'),findBtn=$('findBtn');
 let socket=null,connected=false,registered=false,gameId=null,myColor=null,game=new Chess();
 let selected=null,legalMoves=[],flipped=false,pendingPromotion=null,gameEnded=false,searching=false,pendingMoveFen=null;
-let pendingMoveLast=null,pendingMoveBasePly=0,pendingMoveTimer=null,pendingMoveResync=false,pendingMoveSerial=0;
+let pendingMoveLast=null,pendingMoveCapture=null,pendingMoveBasePly=0,pendingMoveTimer=null,pendingMoveResync=false,pendingMoveSerial=0;
 let whiteTime=null,blackTime=null,clockTurn=null,clockRunning=false,lastClockUpdate=Date.now();
 let lastMove=null,notationMoves=[],profile={},chatMessages=[];
 let soundOn=localStorage.getItem('chessSound')!=='off';
 function applyTheme(){const t=localStorage.getItem('chessTheme')||'light';document.documentElement.dataset.theme=t==='dark'?'dark':'light';const label=$('themeLabel');if(label)label.textContent=t==='dark'?'Slate Blue':'Light'}
-function toggleTheme(){const next=(localStorage.getItem('chessTheme')||'light')==='dark'?'light':'dark';localStorage.setItem('chessTheme',next);applyTheme();setStatus('Theme changed to '+(next==='dark'?'Slate Blue Dark':'Light')+'.')}
+function toggleTheme(){const next=(localStorage.getItem('chessTheme')||'light')==='dark'?'light':'dark';localStorage.setItem('chessTheme',next);applyTheme();setStatus('Menu theme changed to '+(next==='dark'?'Slate Blue Dark':'Light')+'.')}
 applyTheme();
 let incomingDrawOffer=false,outgoingDrawOffer=false,panelMode='moves',panelTab='notation';let incomingRematchGameId='';
 let latestPGN='',pgnResolve=null,spectating=false,latestFinishedAnalysisMeta=null;
@@ -757,7 +917,7 @@ approvedMoveSound.src='https://cdn.jsdelivr.net/gh/rowink/CC0-Sounds-Web@main/pu
 approvedMoveSound.playbackRate=1.25;approvedMoveSound.preservesPitch=false;approvedMoveSound.volume=.7;
 document.addEventListener('pointerdown',()=>{if(soundOn)approvedMoveSound.preload='auto';},{once:true,passive:true});
 function playSound(kind){if(!soundOn||kind!=='move')return;try{approvedMoveSound.currentTime=0;approvedMoveSound.playbackRate=1.25;approvedMoveSound.play().catch(()=>{});}catch(_){}}
-function clearPendingMove(){if(pendingMoveTimer!==null)clearTimeout(pendingMoveTimer);pendingMoveTimer=null;pendingMoveFen=null;pendingMoveLast=null;pendingMoveBasePly=0;pendingMoveResync=false;pendingMoveSerial++;}
+function clearPendingMove(){if(pendingMoveTimer!==null)clearTimeout(pendingMoveTimer);pendingMoveTimer=null;pendingMoveFen=null;pendingMoveLast=null;pendingMoveCapture=null;pendingMoveBasePly=0;pendingMoveResync=false;pendingMoveSerial++;}
 function rollbackPendingMove(){if(!pendingMoveFen)return;game.load(pendingMoveFen);lastMove=pendingMoveLast;clearPendingMove();selected=null;legalMoves=[];renderBoard(true);}
 function requestPendingResync(id,serial){
  if(!pendingMoveFen||gameId!==id||pendingMoveSerial!==serial||!socket||!socket.connected||!registered)return;
@@ -766,7 +926,11 @@ function requestPendingResync(id,serial){
  // Recover the authoritative position, never resend a possibly accepted move.
  pendingMoveTimer=setTimeout(()=>requestPendingResync(id,serial),5000);
 }
-function setStatus(message){statusBox.textContent=message}
+function syncDrawerConnection(){
+ const el=$('drawerConnection');if(!el)return;const ready=!!(connected&&registered&&socket?.connected);
+ el.dataset.online=String(ready);const text=ready?'Online':connected?'Restoring session':'Connecting';arenaText($('drawerConnectionText'),text);
+}
+function setStatus(message){statusBox.textContent=message;syncDrawerConnection();}
 function updateFindButtonState(){
   if(!findBtn)return;
   const activeGame=!!gameId&&!gameEnded&&!spectating;
@@ -980,6 +1144,64 @@ class ArenaBoardMotion{
  }
 }
 
+// Captured-piece strips use actual legal move records, not material imbalance.
+// Rebuild only on game change, incompatible history, or explicit reconnect;
+// ordinary server acknowledgements replay just the newly confirmed SAN moves.
+const arenaCaptureGlyph={p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'};
+const arenaCaptureName={p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'};
+let arenaCaptureCache=null;
+function arenaEmptyCaptures(){return {w:[],b:[]};}
+function arenaCountCapture(captures,move){
+ const color=move?.color,type=move?.captured;
+ if((color==='w'||color==='b')&&Object.prototype.hasOwnProperty.call(arenaCaptureGlyph,type))captures[color].push(type);
+}
+function arenaCaptureStrip(id,color,items,available=true){
+ const el=$(id);if(!el)return;
+ const empty=!items.length,side=color==='w'?'White':'Black';
+ const text=!available?'Captures unavailable':empty?'No captures':items.map(t=>arenaCaptureGlyph[t]).join(' ');
+ const label=!available?'Capture history unavailable for '+side:empty?side+' has not captured any pieces':side+' captured: '+items.map(t=>arenaCaptureName[t]).join(', ');
+ arenaText(el,text);
+ const emptyAttr=String(empty||!available);if(el.dataset.empty!==emptyAttr)el.dataset.empty=emptyAttr;
+ if(el.dataset.captureLabel!==label){el.dataset.captureLabel=label;el.setAttribute('aria-label',label);el.title=label;}
+}
+function arenaAuthoritativeCaptures(){
+ if(!gameId){arenaCaptureCache=null;return {captures:arenaEmptyCaptures(),available:true};}
+ const moves=Array.isArray(notationMoves)?notationMoves:[];
+ let cache=arenaCaptureCache;
+ let samePrefix=!!cache&&cache.gameId===gameId&&cache.san.length<=moves.length;
+ if(samePrefix&&cache.source!==moves){for(let i=0;i<cache.san.length;i++)if(cache.san[i]!==moves[i]){samePrefix=false;break;}}
+ if(!samePrefix||(cache&&!cache.valid&&cache.source!==moves)){cache={gameId,replay:new Chess(),san:[],captures:arenaEmptyCaptures(),source:null,valid:true,positionKey:null};arenaCaptureCache=cache;}
+ const previousCount=cache.san.length;
+ if(cache.valid){
+  for(let i=cache.san.length;i<moves.length;i++){
+   let move=null;try{if(typeof moves[i]==='string')move=cache.replay.move(moves[i]);}catch(_){}
+   if(!move){cache.valid=false;break;}
+   cache.san.push(moves[i]);arenaCountCapture(cache.captures,move);
+  }
+ }
+ cache.source=moves;
+ if(cache.positionKey===null||cache.san.length!==previousCount)cache.positionKey=arenaPositionKey(cache.replay.fen());
+ // A partial or incompatible history should not display guessed captures.
+ // Ignore the transient optimistic position until the server confirms it.
+ const authoritativeFen=pendingMoveFen||multiplayerMotion.fen||game.fen();
+ const available=cache.valid&&cache.san.length===moves.length&&cache.positionKey===arenaPositionKey(authoritativeFen);
+ if(!available)return {captures:arenaEmptyCaptures(),available:false};
+ const captures={w:cache.captures.w.slice(),b:cache.captures.b.slice()};
+ if(pendingMoveFen&&pendingMoveCapture)arenaCountCapture(captures,pendingMoveCapture);
+ return {captures,available:true};
+}
+function renderMultiplayerCaptures(){
+ const {captures,available}=arenaAuthoritativeCaptures(),top=spectating?'b':myColor==='w'?'b':'w',bottom=top==='w'?'b':'w';
+ arenaCaptureStrip('opponentCaptures',top,captures[top],available);
+ arenaCaptureStrip('myCaptures',bottom,captures[bottom],available);
+}
+function renderBotCaptures(){
+ const captures=arenaEmptyCaptures();for(const move of botHistory)arenaCountCapture(captures,move);
+ const opponent=botHuman==='w'?'b':'w';
+ arenaCaptureStrip('botOpponentCaptures',opponent,captures[opponent]);
+ arenaCaptureStrip('botHumanCaptures',botHuman,captures[botHuman]);
+}
+
 const multiplayerMotion=new ArenaBoardMotion(boardBox,{
  blocked:()=>!!pendingPromotion,
  canDrag:square=>canStartBoardMove(square),
@@ -988,7 +1210,7 @@ const multiplayerMotion=new ArenaBoardMotion(boardBox,{
 });
 function renderBoard(force=false){
  multiplayerMotion.render(game,{session:'multi:'+String(gameId||'')+':'+String(spectating),flip:flipped,last:lastMove,selected,legal:legalMoves,force});
- updateDetails();
+ updateDetails();renderMultiplayerCaptures();
 }
 function canStartBoardMove(square){const piece=game.get(square);return !!(piece&&gameId&&myColor&&connected&&registered&&!spectating&&!gameEnded&&!game.game_over()&&game.turn()===myColor&&piece.color===myColor&&!pendingMoveFen&&!pendingPromotion);}
 function updateDetails(){$('colorInfo').textContent='Color: '+(myColor==='w'?'White':myColor==='b'?'Black':'—');$('turnInfo').textContent='Turn: '+(game.turn()==='w'?'White':'Black')}
@@ -1011,7 +1233,7 @@ function sendMove(from,to,promotion){
  if(pendingMoveFen||gameEnded||game.turn()!==myColor)return;
  const valid=game.moves({square:from,verbose:true}).some(m=>m.to===to&&(!m.promotion||m.promotion===promotion));if(!valid){setStatus('Illegal move.');return;}
  const beforeFen=game.fen(),played=game.move({from,to,promotion:promotion||undefined});if(!played){setStatus('Illegal move.');return;}
- pendingMoveFen=beforeFen;pendingMoveLast=lastMove;pendingMoveBasePly=notationMoves.length;
+ pendingMoveFen=beforeFen;pendingMoveLast=lastMove;pendingMoveCapture=played.captured?{color:played.color,captured:played.captured}:null;pendingMoveBasePly=notationMoves.length;
  lastMove=from+to+(played.promotion||'');selected=null;legalMoves=[];
  // Send immediately; render the locally validated move without waiting for the server.
  const sentGame=gameId,sentSerial=++pendingMoveSerial;
@@ -1047,7 +1269,7 @@ function closeGameSettings(save){if(save){updateSettingsLabel()}else if(settings
 $('lobbyRequestModal').addEventListener('click',e=>{if(e.target.id==='lobbyRequestModal')closeLobbyRequest()});$('minuteSlider').addEventListener('input',updateSettingsLabel);$('minuteSlider').addEventListener('change',updateSettingsLabel);$('ratedModal').addEventListener('change',updateSettingsLabel);
 function findMatch(){statusBox.classList.remove('result-status');if(spectating){spectating=false;gameId=null;myColor=null}if(!socket||!connected){connectServer();setStatus('Connecting. Tap Find Opponent again when ready.');return}if(!registered){setStatus('Session initializing. Please wait.');return}if(searching){setStatus('Already searching for an opponent.');return}if(gameId&&!gameEnded){setStatus('You are already in an active game.');return}setResumeGameId('');clearPendingMove();gameId=null;game=new Chess();gameId=null;myColor=null;gameEnded=false;lastMove=null;notationMoves=[];chatMessages=[];whiteTime=blackTime=null;clockRunning=false;clockTurn=null;renderBoard();searching=true;findBtn.disabled=true;findBtn.textContent='Searching...';setStatus('Searching for an opponent...');socket.emit('find_match',{control:$('control').value,side:$('side').value,rated:$('rated').checked})}
 function flipBoard(){multiplayerMotion.cancelDrag(false);flipped=!flipped;renderBoard()}
-function openDrawer(){closePanel();applyTheme();$('drawer').style.display='block';if(socket&&connected)socket.emit('get_profile')}
+function openDrawer(){closePanel();applyTheme();$('drawer').style.display='block';syncDrawerConnection();if(socket&&connected)socket.emit('get_profile')}
 function closeDrawer(){$('drawer').style.display='none'}
 function setProfile(data){profile=data||{};$('username').textContent=profile.username||'Guest';$('rating').textContent=(profile.rating||1200)+' Elo · '+(profile.games||0)+' games';$('avatar').src=safeAvatarUrl(profile.avatar)||'https://www.gravatar.com/avatar/?d=identicon';$('soundLabel').textContent=soundOn?'On':'Off'}
 function editProfile(){const name=prompt('Username:',profile.username||'');if(name===null)return;const avatar=prompt('Avatar image URL (optional):',profile.avatar||'');if(avatar===null)return;if(socket&&connected)socket.emit('set_profile',{username:name,avatar});else setStatus('Connect to server to edit profile.')}
@@ -1074,41 +1296,49 @@ function showResultAfterMotion(result,data={}){
  setTimeout(()=>{if(arenaResultPending!==key)return;arenaResultPending=null;if(gameId===id&&arenaPositionKey(game.fen())===arenaPositionKey(fen)&&gameEnded)showResult(result,data);},remaining);
 }
 function showResult(result,data={}){
-  latestFinishedAnalysisMeta={result:String(result||''),white_name:data.white_name||'White',black_name:data.black_name||'Black',rated:data.rated!==false,control:data.control||$('control').value||'',created:Date.now()/1000};
-  const popupKey=String(data.game_id||gameId||'')+'|'+String(result||'');if(window.__chessArenaResultPopupKey===popupKey)return;window.__chessArenaResultPopupKey=popupKey;
-  updateResignDrawButtons();$('rematchBtn').style.display=(!spectating&&gameId)?'inline-block':'none';setResumeGameId('');
-  const normalized=String(result||'').toLowerCase();
-  const draw=result==='1/2-1/2'||normalized.includes('draw');
-  const mySide=myColor==='w'?'white':myColor==='b'?'black':(data.color||'');
-  const won=!draw&&((result==='1-0'&&mySide==='white')||(result==='0-1'&&mySide==='black'));
-  const title=draw?'Draw':spectating?(result==='1-0'?'White Won':'Black Won'):won?'You Won!':'You Lost';
-  const termination=String(data.termination||data.end_reason||data.reason||data.finish_reason||data.ended_by||'').trim();
-  const reason=termination|| (draw?'Draw agreed': 'Game finished');
-  $('resultModalTitle').textContent=title;
-  $('resultModalIcon').textContent=draw?'½':won?'♛':'♟';
-  $('resultModalSubtitle').textContent=draw?'The game ended in a draw.':spectating?'The match is complete.':won?'You won the game.':'You lost the game.';
-  $('resultModalReason').textContent=reason;
-  const white={name:data.white_name||'White',rating:Number(data.white_rating??1200),avatar:data.white_avatar||''};
-  const black={name:data.black_name||'Black',rating:Number(data.black_rating??1200),avatar:data.black_avatar||''};
-  const me=mySide==='black'?black:white, opponent=mySide==='black'?white:black;
-  const delta=Math.abs(Number(data.rating_delta||0));
-  const meDelta=draw?0:(won?delta:-delta), oppDelta=-meDelta;
-  const ratingText=(rating,d)=>String(rating)+' Elo ('+(d>0?'+':'')+String(d)+')';
-  $('resultMeName').textContent=me.name;$('resultMeRating').textContent=ratingText(me.rating,meDelta);
-  $('resultOpponentName').textContent=opponent.name;$('resultOpponentRating').textContent=ratingText(opponent.rating,oppDelta);
-  function setResultAvatar(imgId,fallbackId,url,name,symbol){const img=$(imgId),fallback=$(fallbackId);img.hidden=true;img.removeAttribute('src');fallback.hidden=false;fallback.textContent=symbol;url=safeAvatarUrl(url);if(url){img.referrerPolicy='no-referrer';img.onload=()=>{img.hidden=false;fallback.hidden=true};img.onerror=()=>{img.hidden=true;fallback.hidden=false};img.src=url}}
-  setResultAvatar('resultMeAvatar','resultMeFallback',me.avatar,me.name,mySide==='black'?'♟':'♙');
-  setResultAvatar('resultOpponentAvatar','resultOpponentFallback',opponent.avatar,opponent.name,mySide==='black'?'♙':'♟');
-  const moves=Array.isArray(data.moves)?data.moves.length:notationMoves.length;
-  $('resultMoves').textContent=String(moves);
-  $('resultControl').textContent=data.control||$('control').value||'—';
-  $('resultMode').textContent=data.rated===false?'Casual':'Rated';
-  $('resultRematchBtn').style.display=(!spectating&&gameId)?'block':'none';$('resultRematchBtn').disabled=false;$('resultRematchBtn').textContent='↻ Rematch';
-  $('resultAcceptRematchBtn').style.display=incomingRematchGameId?'block':'none';
-  $('resultModal').style.display='flex';
-  statusBox.classList.add('result-status');setStatus(draw?'Game drawn':spectating?title:won?'You won':'You lost');updateFindButtonState();
+ latestFinishedAnalysisMeta={result:String(result||''),white_name:data.white_name||'White',black_name:data.black_name||'Black',rated:data.rated!==false,control:data.control||$('control').value||'',created:Date.now()/1000};
+ const popupKey=String(data.game_id||gameId||'')+'|'+String(result||'');if(window.__chessArenaResultPopupKey===popupKey)return;window.__chessArenaResultPopupKey=popupKey;
+ updateResignDrawButtons();$('rematchBtn').style.display=(!spectating&&gameId)?'inline-block':'none';setResumeGameId('');
+ const normalized=String(result||'').toLowerCase(),draw=result==='1/2-1/2'||normalized.includes('draw');
+ const winner=result==='1-0'?'white':result==='0-1'?'black':null;
+ const mySide=myColor==='w'?'white':myColor==='b'?'black':data.color==='white'||data.color==='w'?'white':data.color==='black'||data.color==='b'?'black':null;
+ const neutral=spectating||!mySide,won=!!winner&&!neutral&&winner===mySide;
+ const title=draw?'Draw':winner?(neutral?(winner==='white'?'White Wins':'Black Wins'):won?'You Won!':'You Lost'):'Match Complete';
+ const reason=String(data.termination||data.end_reason||data.reason||data.finish_reason||data.ended_by||'').trim()||(draw?'Draw':'Game finished');
+ const modal=$('resultModal');modal.dataset.outcome=draw?'draw':!winner||neutral?'neutral':won?'win':'loss';
+ arenaText($('resultModalTitle'),title);arenaText($('resultModalIcon'),draw?'½':won||neutral&&winner?'♛':'♚');
+ arenaText($('resultModalSubtitle'),winner&&!neutral?(winner==='white'?'White wins':'Black wins'):'');
+ arenaText($('resultModalReason'),reason);
+ $('resultModalSubtitle').hidden=!$('resultModalSubtitle').textContent;
+ const white={name:data.white_name||'White',rating:data.white_rating,avatar:data.white_avatar||'',side:'white'};
+ const black={name:data.black_name||'Black',rating:data.black_rating,avatar:data.black_avatar||'',side:'black'};
+ const left=!neutral&&mySide==='black'?black:white,right=left===white?black:white;
+ // The backend sends a signed WHITE rating delta. Use that sign for both players,
+ // including unequal-rated draws and spectators; ratings themselves remain server values.
+ const delta=Number(data.rating_delta),hasDelta=data.rated!==false&&data.rating_delta!==undefined&&data.rating_delta!==null&&Number.isFinite(delta);
+ const score=side=>draw?'½':winner?(winner===side?'1':'0'):'–';
+ const scoreText=winner||draw?score(left.side)+' : '+score(right.side):'–';
+ arenaText($('resultScore'),scoreText);$('resultScore').setAttribute('aria-label',(left.side==='white'?'White':'Black')+' '+score(left.side)+', '+(right.side==='white'?'White':'Black')+' '+score(right.side));
+ function setResultPlayer(prefix,p){
+  const side=p.side==='white'?'White':'Black',rating=Number(p.rating),signed=p.side==='white'?delta:-delta;
+  arenaText($(prefix+'Name'),p.name);arenaText($(prefix+'Side'),side);arenaText($(prefix+'Rating'),p.rating!==undefined&&p.rating!==null&&Number.isFinite(rating)?String(rating)+' Elo':'— Elo');
+  $(prefix+'Card').dataset.winner=String(!!winner&&p.side===winner);
+  const tag=$(prefix+'Delta');tag.hidden=!hasDelta;
+  if(hasDelta){tag.dataset.sign=signed>0?'positive':signed<0?'negative':'zero';arenaText(tag,signed>0?'+'+signed:signed<0?'−'+Math.abs(signed):'±0');tag.setAttribute('aria-label','Rating change '+String(signed));}
+  else{arenaText(tag,'');tag.removeAttribute('aria-label');}
+  const img=$(prefix+'Avatar'),fallback=$(prefix+'Fallback'),safe=safeAvatarUrl(p.avatar);
+  img.dataset.resultAvatar=safe;img.hidden=true;img.removeAttribute('src');fallback.hidden=false;fallback.textContent=p.side==='white'?'♙':'♟';
+  if(safe){img.referrerPolicy='no-referrer';img.onload=()=>{if(img.dataset.resultAvatar===safe){img.hidden=false;fallback.hidden=true;}};img.onerror=()=>{if(img.dataset.resultAvatar===safe){img.hidden=true;fallback.hidden=false;}};img.src=safe;}
+ }
+ setResultPlayer('resultMe',left);setResultPlayer('resultOpponent',right);
+ const plies=Array.isArray(data.moves)?data.moves.length:notationMoves.length;
+ arenaText($('resultMoves'),String(plies));arenaText($('resultControl'),data.control||$('control').value||'—');arenaText($('resultMode'),data.rated===false?'Casual':'Rated');
+ $('resultRematchBtn').style.display=(!spectating&&gameId)?'block':'none';$('resultRematchBtn').disabled=false;$('resultRematchBtn').textContent='↻ Rematch';
+ $('resultAcceptRematchBtn').style.display=!spectating&&incomingRematchGameId?'block':'none';$('resultAcceptRematchBtn').disabled=false;
+ $('resultAnalyseBtn').disabled=false;arenaText($('resultAnalyseBtn'),'▤ Analyse Game');arenaText($('resultActionStatus'),'');
+ modal.style.display='flex';statusBox.classList.add('result-status');setStatus(draw?'Game drawn':title);updateFindButtonState();
 }
-function closeResultModal(){arenaResultPending=null;$('resultModal').style.display='none'}
+function closeResultModal(){arenaResultPending=null;$('resultModal').style.display='none';const btn=$('resultAnalyseBtn');if(btn){btn.disabled=false;arenaText(btn,'▤ Analyse Game');}}
 
 function requestRematch(){if(!socket||!connected||!registered||!gameId){setStatus('Reconnect before requesting a rematch.');return}const oldId=gameId;$('rematchBtn').disabled=true;$('rematchBtn').textContent='Waiting for opponent…';$('resultRematchBtn').disabled=true;$('resultRematchBtn').textContent='Waiting for opponent…';socket.emit('request_rematch',{game_id:oldId});setStatus('Rematch request sent. Waiting for your opponent.')}
 function acceptRematch(){const oldId=incomingRematchGameId;if(!oldId||!socket||!connected||!registered){setStatus('Rematch request unavailable. Reconnect and try again.');return}$('rematchOfferBanner').hidden=true;$('resultAcceptRematchBtn').disabled=true;$('resultAcceptRematchBtn').textContent='Starting…';socket.emit('accept_rematch',{game_id:oldId});setStatus('Accepting rematch…')}
@@ -1173,19 +1403,47 @@ $('chatInput').addEventListener('keydown',event=>{if(event.key==='Enter'){event.
 function submitLobbyRequest(){if(!socket||!connected||!registered){setStatus('Connection lost. Reconnect before creating a request.');return}const control=$('lobbyMinutes').value;if(!/^(2\+0|3\+0|3\+2|5\+0|5\+3|10\+0|10\+5|15\+10|30\+0)$/.test(control)){setStatus('Choose a valid time control.');return}const payload={control,side:lobbyChosenSide,rated:$('lobbyRated').checked,rank_filter:lobbyChosenRank,greeting:$('lobbyGreeting').value.trim()};const createBtn=$('lobbyRequestCard').querySelector('.lobby-modal-actions button:last-child');createBtn.disabled=true;createBtn.textContent='Creating...';socket.emit('create_lobby_game',payload);setTimeout(()=>{createBtn.disabled=false;createBtn.textContent='＋ Create Request'},2500)}
 function renderLobbyGames(list){if(panelMode!=='lobby')return;const content=$('lobbyList');if(!content)return;content.innerHTML='';if(!list||!list.length){content.className='empty-state';content.textContent='No open requests yet. Create one to invite players.';return}content.className='';list.forEach(g=>{const card=document.createElement('div');card.className='request-card';const icon=document.createElement('div');icon.className='player-icon';icon.textContent='♙';const info=document.createElement('div');info.className='request-info';const name=document.createElement('strong');name.textContent=g.username||'Player';const meta=document.createElement('div');meta.className='request-meta';meta.textContent=(g.rating||1200)+' Elo · '+g.control.replace('+0',' min')+' · '+(g.rated?'Rated':'Unrated')+' · '+g.side;info.append(name,meta);if(g.greeting){const greeting=document.createElement('div');greeting.className='small';greeting.textContent='“'+g.greeting+'”';info.appendChild(greeting)}const join=document.createElement('button');join.textContent='Join';join.onclick=()=>socket&&socket.emit('join_lobby_game',{request_id:g.request_id,side:$('side').value});card.append(icon,info,join);content.appendChild(card)})}
 let replayState=null,replayTimer=null;
-function stopReplay(){if(replayTimer){clearInterval(replayTimer);replayTimer=null}}
-function replayPosition(index){if(!replayState)return;const {positions,moves}=replayState;replayState.index=Math.max(0,Math.min(index,moves.length));const board=positions[replayState.index];const grid=$('replayBoard');if(!grid)return;grid.innerHTML='';for(let rank=8;rank>=1;rank--)for(const file of 'abcdefgh'){const sq=file+rank,piece=board.get(sq),cell=document.createElement('div');cell.className='square '+(((file.charCodeAt(0)-97+rank)%2===0)?'light':'dark');if(piece)cell.appendChild(pieceImage(piece));grid.appendChild(cell)}const total=moves.length;$('replayProgress').textContent=replayState.index===0?'Starting position':`Move ${Math.ceil(replayState.index/2)} · ${replayState.index} / ${total} plies`;$('replayPrev').disabled=replayState.index===0;$('replayNext').disabled=replayState.index===total;$('replayStart').disabled=replayState.index===0;$('replayEnd').disabled=replayState.index===total;contentHighlightReplayMove()}
+function stopReplay(){if(replayTimer){clearInterval(replayTimer);replayTimer=null}const play=$('replayPlay');if(play)arenaText(play,'▶ Play');}
+function replayPosition(index){
+ if(!replayState)return;
+ const {positions,moves}=replayState,total=Math.max(0,Math.min(moves.length,positions.length-1));
+ replayState.index=Math.max(0,Math.min(Number.isFinite(index)?Math.floor(index):0,total));
+ const board=positions[replayState.index],grid=$('replayBoard');if(!grid||!board)return;
+ // Keep the squares and unchanged piece images alive on replay navigation.
+ if(replayState.grid!==grid){grid.replaceChildren();replayState.grid=grid;replayState.cells=new Map();
+  for(let rank=8;rank>=1;rank--)for(const file of 'abcdefgh'){const sq=file+rank,cell=document.createElement('div');cell.dataset.square=sq;cell.className='square '+(((file.charCodeAt(0)-97+rank)%2===0)?'light':'dark');replayState.cells.set(sq,cell);grid.appendChild(cell);}
+ }
+ const inCheck=board.in_check(),checkedColor=inCheck?board.turn():null,last=moves[replayState.index-1];
+ for(const [sq,cell] of replayState.cells){
+  const piece=board.get(sq),key=arenaPieceKey(piece);
+  if(cell.dataset.piece!==key){cell.replaceChildren();if(piece)cell.appendChild(pieceImage(piece));cell.dataset.piece=key;}
+  const isChecked=!!(piece&&piece.type==='k'&&piece.color===checkedColor);
+  cell.classList.toggle('check',isChecked);cell.classList.toggle('last',!!last&&(last.from===sq||last.to===sq));
+ }
+ const checkText=inCheck?(board.in_checkmate()?' · Checkmate':' · Check'):'';
+ const progress=$('replayProgress');
+ if(progress){progress.dataset.check=String(inCheck);arenaText(progress,(replayState.index===0?(replayState.finalOnly?'Saved position':'Starting position'):'Move '+Math.ceil(replayState.index/2)+' · '+replayState.index+' / '+total+' plies')+checkText);}
+ for(const [id,disabled] of [['replayPrev',replayState.index===0],['replayStart',replayState.index===0],['replayNext',replayState.index===total],['replayPlay',total===0]]){const el=$(id);if(el)el.disabled=disabled;}
+ contentHighlightReplayMove();
+}
 function contentHighlightReplayMove(){const idx=replayState?.index||0;document.querySelectorAll('.replay-move').forEach(btn=>btn.classList.toggle('active',Number(btn.dataset.ply)===idx))}
 function stepReplay(delta){stopReplay();if(replayState)replayPosition(replayState.index+delta)}
-function toggleReplay(){if(!replayState)return;if(replayTimer){stopReplay();$('replayPlay').textContent='▶ Play';return}if(replayState.index>=replayState.moves.length)replayPosition(0);$('replayPlay').textContent='Ⅱ Pause';replayTimer=setInterval(()=>{if(!replayState||replayState.index>=replayState.moves.length){stopReplay();$('replayPlay').textContent='▶ Play';return}replayPosition(replayState.index+1)},850)}
-function showHistoryGame(item){stopReplay();openPanel('Game Replay','pgn');$('copyPgnBtn').style.display='none';$('tabs').style.display='none';const content=$('panelContent');content.innerHTML='';let parsed=new Chess(),moves=[],positions=[new Chess()];try{if(item.pgn&&parsed.load_pgn(item.pgn)){moves=parsed.history({verbose:true});let replay=new Chess();for(const move of moves){replay.move(move);positions.push(new Chess(replay.fen()))}}else if(item.final_fen){positions=[new Chess(item.final_fen)]}}catch(e){moves=[];positions=[new Chess()]}
-replayState={moves,positions,index:moves.length};const summary=document.createElement('div');summary.className='replay-summary';const names=document.createElement('strong');names.textContent=(item.white_name||'White')+'  vs  '+(item.black_name||'Black');const result=document.createElement('span');result.className='replay-result';result.textContent=(item.result||'—')+' · '+(item.rated?'Rated':'Unrated');summary.append(names,result);content.appendChild(summary);
+function toggleReplay(){if(!replayState||!replayState.moves.length)return;if(replayTimer){stopReplay();$('replayPlay').textContent='▶ Play';return}if(replayState.index>=replayState.moves.length)replayPosition(0);$('replayPlay').textContent='Ⅱ Pause';replayTimer=setInterval(()=>{if(!replayState||replayState.index>=replayState.moves.length){stopReplay();$('replayPlay').textContent='▶ Play';return}replayPosition(replayState.index+1)},850)}
+function showHistoryGame(item){stopReplay();openPanel('Game Replay','pgn');$('copyPgnBtn').style.display='none';$('tabs').style.display='none';const content=$('panelContent');content.innerHTML='';let parsed=new Chess(),moves=[],positions=[new Chess()],finalOnly=false;
+ try{
+  if(item.pgn&&parsed.load_pgn(item.pgn)){
+   moves=parsed.history({verbose:true});const fenMatch=String(item.pgn).match(/\[FEN\s+"([^"]+)"\]/i);
+   const replay=fenMatch?new Chess(fenMatch[1]):new Chess();positions=[new Chess(replay.fen())];
+   for(const move of moves){if(!replay.move({from:move.from,to:move.to,promotion:move.promotion||undefined}))throw new Error('Replay move unavailable');positions.push(new Chess(replay.fen()));}
+  }else if(item.final_fen){positions=[new Chess(item.final_fen)];finalOnly=true;}
+ }catch(_){moves=[];positions=[new Chess()];if(item.final_fen){try{positions=[new Chess(item.final_fen)];finalOnly=true;}catch(_){}}}
+replayState={moves,positions,index:moves.length,finalOnly};const summary=document.createElement('div');summary.className='replay-summary';const names=document.createElement('strong');names.textContent=(item.white_name||'White')+'  vs  '+(item.black_name||'Black');const result=document.createElement('span');result.className='replay-result';result.textContent=(item.result||'—')+' · '+(item.rated?'Rated':'Unrated');summary.append(names,result);content.appendChild(summary);
 const meta=document.createElement('div');meta.className='small';meta.style.textAlign='center';meta.textContent=(item.control||'')+' · '+(item.created?new Date(item.created*1000).toLocaleDateString():'');content.appendChild(meta);
 const grid=document.createElement('div');grid.id='replayBoard';grid.className='replay-board';content.appendChild(grid);
 const controls=document.createElement('div');controls.className='replay-controls';controls.innerHTML='<button id="replayStart" class="secondary" type="button" aria-label="First position">|◀</button><button id="replayPrev" class="secondary" type="button" aria-label="Previous move">◀</button><button id="replayPlay" type="button">▶ Play</button><button id="replayNext" class="secondary" type="button" aria-label="Next move">▶</button>';content.appendChild(controls);
 const progress=document.createElement('div');progress.id='replayProgress';progress.className='replay-progress';content.appendChild(progress);
 const movesBox=document.createElement('div');movesBox.className='replay-moves';if(moves.length){moves.forEach((move,i)=>{if(i%2===0){const num=document.createElement('span');num.className='replay-move-number';num.textContent=(Math.floor(i/2)+1)+'.';movesBox.appendChild(num)}const b=document.createElement('button');b.type='button';b.className='replay-move';b.dataset.ply=String(i+1);b.textContent=move.san;b.onclick=()=>{stopReplay();$('replayPlay').textContent='▶ Play';replayPosition(i+1)};movesBox.appendChild(b)})}else movesBox.textContent='Move notation is unavailable for this game.';content.appendChild(movesBox);
-$('replayStart').onclick=()=>stepReplay(-replayState.index);$('replayPrev').onclick=()=>stepReplay(-1);$('replayNext').onclick=()=>stepReplay(1);$('replayEnd')?.remove();$('replayPlay').onclick=toggleReplay;
+$('replayStart').onclick=()=>stepReplay(-replayState.index);$('replayPrev').onclick=()=>stepReplay(-1);$('replayNext').onclick=()=>stepReplay(1);$('replayPlay').onclick=toggleReplay;
 const pgnDetails=document.createElement('details');pgnDetails.className='replay-pgn';const summaryPgn=document.createElement('summary');summaryPgn.textContent='View PGN notation';const pre=document.createElement('pre');pre.textContent=item.pgn||'PGN unavailable';pgnDetails.append(summaryPgn,pre);content.appendChild(pgnDetails);
 const copy=document.createElement('button');copy.className='secondary';copy.textContent='Copy PGN';copy.onclick=async()=>{try{await navigator.clipboard.writeText(item.pgn||'');setStatus('PGN copied.')}catch(e){setStatus('Clipboard unavailable.')}};copy.style.margin='0 14px 8px';content.appendChild(copy);const analyse=document.createElement('button');analyse.textContent='▤  Analyse Game';analyse.style.cssText='display:block;width:calc(100% - 28px);margin:0 14px 20px;min-height:48px;border-radius:12px;background:#78966a;color:#fff;font-weight:800';analyse.onclick=()=>startSavedGameAnalysis(item);content.appendChild(analyse);replayPosition(moves.length)}
 function renderPublicGames(data){publicData=Array.isArray(data)?{live:data,completed:[]}:data||{live:[],completed:[]};const content=$('publicList')||$('panelContent');if(!content)return;content.innerHTML='';const items=publicData[publicTab]||[];if(!items.length){content.className='empty-state';content.textContent=publicTab==='live'?'No live public games right now.':'No completed public games available.';return}content.className='';items.forEach(g=>{const card=document.createElement('div');card.className='game-card';const thumb=document.createElement('div');thumb.className='game-thumb';thumb.textContent='♟';const info=document.createElement('div');const names=document.createElement('strong');names.textContent=(g.white||g.white_name||'White')+'  vs  '+(g.black||g.black_name||'Black');const meta=document.createElement('div');meta.className='meta';meta.textContent=(g.white_rating||1200)+' · '+(g.black_rating||1200);const detail=document.createElement('div');detail.className='date';detail.textContent=(g.control||'')+' · '+(g.rated?'Rated':'Unrated');info.append(names,meta,detail);const action=document.createElement('button');action.textContent=publicTab==='live'?'Watch':'PGN';action.onclick=()=>{if(publicTab==='live'){if(socket)socket.emit('watch_game',{game_id:g.game_id})}else if(g.pgn)showHistoryPGN(g.pgn)};card.append(thumb,info,action);content.appendChild(card)})}
@@ -1310,7 +1568,7 @@ const PRO_SYMBOLS={Brilliant:'✦ ',Great:'! ',Best:'★ ',Excellent:'👍 ',Goo
 let proCache=null,proPractice=null,proLineToken=0,proLinesBusy=false;
 function botSetStatus(message){const el=$('botStatus');if(el)el.textContent=message}
 function openBotSetup(){
- abandonBotSession();invalidateProAnalysis();closeDrawer();closePanel();$('botPage').style.display='block';$('botPageTitle').textContent='Play with Bot';$('botSetup').style.display='block';$('botGame').style.display='none';$('analysisView').style.display='none';
+ $('botPage').classList.remove('arena-game-active');abandonBotSession();invalidateProAnalysis();closeDrawer();closePanel();$('botPage').style.display='block';$('botPageTitle').textContent='Play with Bot';$('botSetup').style.display='block';$('botGame').style.display='none';$('analysisView').style.display='none';
 }
 function resetAnalysisSession(clearInput=true){
  invalidateProAnalysis();proCache=null;analysisContext=null;analysisResults=[];analysisRecords=[];analysisPositions=[];analysisIndex=0;analysisBoardFlipped=false;analysisTab='analysis';
@@ -1326,8 +1584,8 @@ function resetAnalysisSession(clearInput=true){
  if($('analysisPgn'))$('analysisPgn').textContent='';
  if($('analysisTabs'))setAnalysisTab('analysis');resetProDisplay();
 }
-function openAnalysisPage(){cancelBotPromotion(false);botMotion.cancelDrag(false);pauseBotClock();closeDrawer();closePanel();resetAnalysisSession(true);analysisReturn='home';analysisReturnPanelVisible=false;$('botPage').style.display='block';$('botSetup').style.display='none';$('botGame').style.display='none';$('analysisView').style.display='block';$('botPageTitle').textContent='Game Analysis'}
-function closeBotPage(){abandonBotSession();resetAnalysisSession(true);$('botPage').style.display='none';if(analysisReturn==='history'&&analysisReturnPanelVisible){$('panel').style.display='block'}analysisReturnPanelVisible=false;analysisReturn='home'}
+function openAnalysisPage(){$('botPage').classList.remove('arena-game-active');cancelBotPromotion(false);botMotion.cancelDrag(false);pauseBotClock();closeDrawer();closePanel();resetAnalysisSession(true);analysisReturn='home';analysisReturnPanelVisible=false;$('botPage').style.display='block';$('botSetup').style.display='none';$('botGame').style.display='none';$('analysisView').style.display='block';$('botPageTitle').textContent='Game Analysis'}
+function closeBotPage(){$('botPage').classList.remove('arena-game-active');abandonBotSession();resetAnalysisSession(true);$('botPage').style.display='none';if(analysisReturn==='history'&&analysisReturnPanelVisible){$('panel').style.display='block'}analysisReturnPanelVisible=false;analysisReturn='home'}
 function botBack(){if($('analysisView').style.display==='block'){analysisBack();return}closeBotPage()}
 function botSelect(group,attr,value){document.querySelectorAll('#'+group+' button').forEach(b=>{const active=b.dataset[attr]===value;b.classList.toggle('selected',active);const check=b.querySelector('.level-check');if(check)check.textContent=active?'✓':''})}
 document.querySelectorAll('#botLevels button').forEach(b=>b.addEventListener('click',()=>{botLevel=b.dataset.level;botSelect('botLevels','level',botLevel)}));
@@ -1425,7 +1683,8 @@ function renderBotBoard(force=false){
  if(!botChess)return;
  const legal=botSelected?botChess.moves({square:botSelected,verbose:true}):[];
  botMotion.render(botChess,{session:'bot:'+botGameVersion,flip:botHuman==='b',last:botLastMove,selected:botSelected,legal,force});
- updateBotTakeBackButton();
+ if(botGameVisible())$('botPage').classList.add('arena-game-active');
+ renderBotCaptures();updateBotTakeBackButton();
 }
 function cancelBotPromotion(render=true){
  botPromotionPending=null;$('botPromotion').style.display='none';if(render&&botChess)renderBotBoard();
@@ -1499,7 +1758,7 @@ function pauseBotClock(){if(botClockTimer!==null&&botGameVisible())settleBotCloc
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&botGameVisible()&&!botStarting&&!botFinished&&botChess)settleBotClock();});
 function stopBotClock(){if(botClockTimer!==null){clearInterval(botClockTimer);botClockTimer=null;}botLastTick=0;}
 function updateBotClocks(){if(!botChess)return;const opponentColor=botHuman==='w'?'b':'w';arenaText($('botOpponentClock'),fmtBotTime(opponentColor==='w'?botWhiteLeft:botBlackLeft));arenaText($('botHumanClock'),fmtBotTime(botHuman==='w'?botWhiteLeft:botBlackLeft));$('botOpponentClock').classList.toggle('active',!botFinished&&botChess.turn()===opponentColor);$('botHumanClock').classList.toggle('active',!botFinished&&botChess.turn()===botHuman)}
-function returnToBotGame(){if(!botChess){openBotSetup();return}invalidateProAnalysis();$('analysisView').style.display='none';$('botGame').style.display='block';$('botPageTitle').textContent='Play with Bot';if(!botFinished&&!botStarting)startBotClock();updateBotTakeBackButton();}
+function returnToBotGame(){if(!botChess){openBotSetup();return}$('botPage').classList.add('arena-game-active');invalidateProAnalysis();$('analysisView').style.display='none';$('botGame').style.display='block';$('botPageTitle').textContent='Play with Bot';if(!botFinished&&!botStarting)startBotClock();updateBotTakeBackButton();}
 function openGameAnalysis(){
  if(botGameVisible()&&(botPending||botStarting||botPromotionPending)){botSetStatus('Wait for Stockfish to finish preparing or moving, then open analysis.');return}
  const fromActiveBotGame=$('botPage').style.display==='block'&&$('botGame').style.display==='block'&&!!botChess&&botHistory.length>0;
@@ -1561,18 +1820,25 @@ function accuracyFromLosses(losses){return proAccuracy(losses);}
 function botResultCode(){if(!botChess)return'*';if(botFinished?.type==='draw'||botChess.in_draw())return'1/2-1/2';if(botFinished?.type==='resign')return botHuman==='w'?'0-1':'1-0';if(botFinished?.type==='timeout')return botFinished.side==='w'?'0-1':'1-0';if(botChess.in_checkmate())return botChess.turn()==='w'?'0-1':'1-0';return'*'}
 function makeBotAnalysisContext(){return{source:'bot',moves:botHistory.slice(),pgn:'',whiteName:botHuman==='w'?'You':'Stockfish',blackName:botHuman==='b'?'You':'Stockfish',result:botResultCode(),humanColor:botHuman,rated:false,control:$('botTime').value,startFen:null}}
 function startSavedGameAnalysis(item){
- if(!item||!item.pgn){setStatus('This game has no PGN available for analysis.');return}
- const parsed=new Chess();let moves=[];try{if(!parsed.load_pgn(item.pgn)){setStatus('Could not read this game PGN.');return}moves=parsed.history({verbose:true})}catch(err){setStatus('Could not parse the game PGN: '+err.message);return}
- if(!moves.length){setStatus('This game has no moves to analyse.');return}
+ if(!item||!item.pgn){setStatus('This game has no PGN available for analysis.');return false;}
+ const parsed=new Chess();let moves=[];try{if(!parsed.load_pgn(item.pgn)){setStatus('Could not read this game PGN.');return false;}moves=parsed.history({verbose:true})}catch(err){setStatus('Could not parse the game PGN: '+err.message);return false;}
+ if(!moves.length){setStatus('This game has no moves to analyse.');return false;}
  const currentName=String(profile?.username||'').trim().toLowerCase();let humanColor=null;if(currentName&&currentName===String(item.white_name||'').trim().toLowerCase())humanColor='w';else if(currentName&&currentName===String(item.black_name||'').trim().toLowerCase())humanColor='b';
  const fenMatch=String(item.pgn).match(/\[FEN\s+"([^"]+)"\]/i);analysisContext={source:'history',moves,pgn:item.pgn,whiteName:item.white_name||'White',blackName:item.black_name||'Black',result:item.result||'*',humanColor,rated:!!item.rated,control:item.control||'',startFen:fenMatch?fenMatch[1]:null};
- analysisReturn='history';analysisReturnPanelVisible=$('panel').style.display==='block';$('analysisImportStatus').textContent='Reviewing a saved Chess Arena game. You can also upload a different PGN above.';stopReplay();$('panel').style.display='none';$('botPage').style.display='block';$('botPageTitle').textContent='Game Analysis';$('botSetup').style.display='none';$('botGame').style.display='none';$('analysisView').style.display='block';$('analysisBackBtn').textContent='←  Back to Replay';$('analysisEmpty').style.display='none';$('analysisContent').style.display='block';runBotAnalysis();
+ $('botPage').classList.remove('arena-game-active');analysisReturn='history';analysisReturnPanelVisible=$('panel').style.display==='block';$('analysisImportStatus').textContent='Reviewing a saved Chess Arena game. You can also upload a different PGN above.';stopReplay();$('panel').style.display='none';$('botPage').style.display='block';$('botPageTitle').textContent='Game Analysis';$('botSetup').style.display='none';$('botGame').style.display='none';$('analysisView').style.display='block';$('analysisBackBtn').textContent='←  Back to Replay';$('analysisEmpty').style.display='none';$('analysisContent').style.display='block';runBotAnalysis();return true;
 }
 async function analyseLatestFinishedGame(){
- if(!gameId||!socket||!connected){setStatus('Open My Games to analyse a completed match.');return}
- const id=gameId;setStatus('Loading completed game PGN…');let pgn='';try{pgn=await new Promise(resolve=>{let settled=false;const timer=setTimeout(()=>{if(!settled){settled=true;if(pgnResolve===resolve)pgnResolve=null;resolve('')}},7000);pgnResolve=value=>{if(settled)return;settled=true;clearTimeout(timer);pgnResolve=null;resolve(value||'')};socket.emit('get_pgn',{game_id:id})})}catch(_){pgn=''}
- if(!pgn){setStatus('Game PGN is not available. You can try again from My Games.');return}
- startSavedGameAnalysis({...latestFinishedAnalysisMeta,pgn});
+ const btn=$('resultAnalyseBtn'),notice=$('resultActionStatus'),modal=$('resultModal');
+ if(btn.disabled)return;
+ if(!gameId||!socket||!connected){arenaText(notice,'Reconnect or open My Games to analyse this match.');setStatus('Open My Games to analyse a completed match.');return;}
+ const id=gameId,meta={...latestFinishedAnalysisMeta};btn.disabled=true;arenaText(btn,'Loading PGN…');arenaText(notice,'');
+ let pgn='';
+ try{pgn=await new Promise(resolve=>{let settled=false,callback;const finish=value=>{if(settled)return;settled=true;clearTimeout(timer);if(pgnResolve===callback)pgnResolve=null;resolve(value||'');};const timer=setTimeout(()=>finish(''),7000);callback=value=>finish(value);pgnResolve=callback;socket.emit('get_pgn',{game_id:id});});}catch(_){pgn='';}
+ if(gameId!==id||modal.style.display!=='flex')return;
+ btn.disabled=false;arenaText(btn,'▤ Analyse Game');
+ if(!pgn){arenaText(notice,'PGN unavailable. Retry or open My Games.');setStatus('Game PGN is not available. You can try again from My Games.');return;}
+ if(startSavedGameAnalysis({...meta,pgn}))closeResultModal();
+ else arenaText(notice,'Could not open this PGN. Try My Games.');
 }
 async function runBotAnalysis(){
  const context=analysisContext;if(!context||!context.moves?.length||analysisRunning)return;
@@ -1632,12 +1898,29 @@ function renderBotAnalysis(evals,context,partial=false){
 function analysisSquarePoint(file,rank){return{x:(analysisBoardFlipped?7-file:file)+.5,y:(analysisBoardFlipped?rank-1:8-rank)+.5}}
 function squareCenterForUci(uci){if(!uci||uci.length<4)return null;const file=uci.charCodeAt(0)-97,rank=Number(uci[1]),toFile=uci.charCodeAt(2)-97,toRank=Number(uci[3]);if(file<0||file>7||toFile<0||toFile>7||rank<1||rank>8||toRank<1||toRank>8)return null;const a=analysisSquarePoint(file,rank),b=analysisSquarePoint(toFile,toRank);return{x1:a.x*100,y1:a.y*100,x2:b.x*100,y2:b.y*100}}
 function toggleAnalysisBoardFlip(){analysisBoardFlipped=!analysisBoardFlipped;renderAnalysisPosition();$('analysisFlipBtn').textContent=analysisBoardFlipped?'⇅ White view':'⇅ Flip'}
-function drawAnalysisArrows(record){const svg=$('analysisArrowOverlay');svg.innerHTML='';if(!record)return;const ns='http://www.w3.org/2000/svg';const defs=document.createElementNS(ns,'defs');[['playedMarker','#f4ca52'],['bestMarker','#25d08a']].forEach(([id,color])=>{const marker=document.createElementNS(ns,'marker');marker.setAttribute('id',id);marker.setAttribute('viewBox','0 0 10 10');marker.setAttribute('refX','8');marker.setAttribute('refY','5');marker.setAttribute('markerWidth','7');marker.setAttribute('markerHeight','7');marker.setAttribute('orient','auto-start-reverse');const path=document.createElementNS(ns,'path');path.setAttribute('d','M 0 0 L 10 5 L 0 10 z');path.setAttribute('fill',color);marker.appendChild(path);defs.appendChild(marker)});svg.appendChild(defs);
- const add=(uci,cls,marker)=>{const c=squareCenterForUci(uci);if(!c)return;const line=document.createElementNS(ns,'line');line.setAttribute('x1',c.x1);line.setAttribute('y1',c.y1);line.setAttribute('x2',c.x2);line.setAttribute('y2',c.y2);line.setAttribute('class',cls);line.setAttribute('marker-end','url(#'+marker+')');svg.appendChild(line)};
- add(record.uci,'played-arrow','playedMarker');if(record.bestMove&&record.bestMove!=='(none)'&&record.bestMove!==record.uci)add(record.bestMove,'best-arrow','bestMarker');
+function drawAnalysisArrows(record){
+ const svg=$('analysisArrowOverlay');if(!svg)return;svg.replaceChildren();if(!record)return;
+ const ns='http://www.w3.org/2000/svg',make=(tag,attrs={})=>{const el=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));return el;};
+ const defs=make('defs');
+ for(const [id,color] of [['playedMarker','#d6b273'],['bestMarker','#77b7d0']]){
+  const marker=make('marker',{id,viewBox:'0 0 24 20',refX:23,refY:10,markerWidth:24,markerHeight:20,markerUnits:'userSpaceOnUse',orient:'auto'});
+  marker.appendChild(make('path',{d:'M 1 1 L 23 10 L 1 19 L 5 10 Z',fill:color,stroke:'#23322d','stroke-width':'1.3','stroke-linejoin':'round'}));defs.appendChild(marker);
+ }
+ svg.appendChild(defs);
+ const add=(uci,cls,marker)=>{
+  if(!/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(uci||''))return;
+  const c=squareCenterForUci(uci);if(!c)return;
+  const dx=c.x2-c.x1,dy=c.y2-c.y1,length=Math.hypot(dx,dy);if(!length)return;
+  const ux=dx/length,uy=dy/length,sourceInset=Math.min(15,length*.15),targetInset=Math.min(20,length*.20);
+  const points={x1:c.x1+ux*sourceInset,y1:c.y1+uy*sourceInset,x2:c.x2-ux*targetInset,y2:c.y2-uy*targetInset};
+  svg.appendChild(make('line',{...points,class:cls+'-outline'}));
+  svg.appendChild(make('line',{...points,class:cls,'marker-end':'url(#'+marker+')'}));
+ };
+ add(record.uci,'played-arrow','playedMarker');
+ if(record.bestMove&&record.bestMove!==record.uci)add(record.bestMove,'best-arrow','bestMarker');
 }
 function renderAnalysisPosition(){
- if(!analysisPositions.length){const el=$('analysisBoard');if(el){el.innerHTML='';const start=new Chess();const ranks=[8,7,6,5,4,3,2,1];for(const rank of ranks)for(const file of 'abcdefgh'){const sq=file+rank,node=document.createElement('div');node.className='square '+(((file.charCodeAt(0)-97+rank)%2===0)?'light':'dark');const piece=start.get(sq);if(piece)node.appendChild(pieceImage(piece));el.appendChild(node)}}$('analysisPositionCount').textContent='0 / 0';return;}analysisIndex=Math.max(0,Math.min(analysisIndex,analysisPositions.length-1));
+ if(!analysisPositions.length){drawAnalysisArrows(null);const el=$('analysisBoard');if(el){el.innerHTML='';const start=new Chess();const ranks=[8,7,6,5,4,3,2,1];for(const rank of ranks)for(const file of 'abcdefgh'){const sq=file+rank,node=document.createElement('div');node.className='square '+(((file.charCodeAt(0)-97+rank)%2===0)?'light':'dark');const piece=start.get(sq);if(piece)node.appendChild(pieceImage(piece));el.appendChild(node)}}$('analysisPositionCount').textContent='0 / 0';return;}analysisIndex=Math.max(0,Math.min(analysisIndex,analysisPositions.length-1));
  const board=analysisPositions[analysisIndex],el=$('analysisBoard');el.innerHTML='';let checkedSquare=null;
  if(board.in_check()){const side=board.turn();for(let rank=1;rank<=8;rank++)for(const file of 'abcdefgh'){const sq=file+rank,p=board.get(sq);if(p&&p.type==='k'&&p.color===side)checkedSquare=sq}}
  const record=analysisRecords[analysisIndex-1];if(proPractice&&analysisIndex!==proPractice.ply-1){proPractice=null;$('analysisPractice').style.display='none';}renderProPosition(record);
@@ -1645,7 +1928,7 @@ function renderAnalysisPosition(){
  $('analysisPositionCount').textContent=analysisIndex+' / '+(analysisPositions.length-1);$('analysisPositionCount').disabled=true;
  $('analysisPositionStatus').textContent=record?(record.number+(record.color==='w'?'. ':'... ')+record.san+' · '+record.label):analysisIndex?'Move '+analysisIndex+' · Evaluation pending':'Starting position';drawAnalysisArrows(record);
  const commentary=$('analysisCommentary');commentary.innerHTML='';const icon=document.createElement('span');icon.className='comment-icon';icon.textContent=!record?'♟':record.label==='Brilliant'?'✦':record.label==='Best'?'★':record.label==='Blunder'?'✕':'♟';
- const p=document.createElement('p');if(!record){p.textContent=analysisIndex?'Position available. This move has not been evaluated yet.':'Starting position. Use the navigation controls to step through the game. Yellow marks the move played; green shows the engine suggestion.';}else{
+ const p=document.createElement('p');if(!record){p.textContent=analysisIndex?'Position available. This move has not been evaluated yet.':'Starting position. Use the navigation controls to step through the game. Gold marks the played move; dashed blue shows the engine suggestion.';}else{
   let bestSan='—';try{if(record.bestMove&&record.bestMove!=='(none)'){const before=analysisPositions[analysisIndex-1],copy=new Chess(before.fen());const u=record.bestMove;const best=copy.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]||'q'});if(best)bestSan=best.san}}catch(_){}
   p.textContent=record.number+(record.color==='w'?'. ':'... ')+record.san+' — '+record.label+' ('+record.cpl+' cp loss). '+(record.forcedOnly?'Only legal move. ':record.label==='Brilliant'?'Engine-supported material sacrifice. ':record.label==='Great'?'Critical best move; the next candidate is substantially worse. ':record.loss>=.10?'Estimated expected score dropped by '+(record.loss*100).toFixed(1)+' points. ':'')+(record.mateLineLost?'The reviewed move did not retain the engine’s mating line at the achieved depth. ':'')+'Engine best move: '+bestSan+'. '+(record.pv?.length?'Line: '+proPVSan(analysisPositions[analysisIndex-1].fen(),record.pv):'');
  }commentary.append(icon,p);
