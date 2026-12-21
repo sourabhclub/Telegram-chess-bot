@@ -214,7 +214,7 @@ SESSION_TOKEN_RE = re.compile(r'(?:ts:)?[A-Za-z0-9_-]{43}')
 EVENT_LIMITS = {'register_player': 12, 'game_chat': 24, 'set_profile': 8,
                 'create_lobby_game': 8, 'join_lobby_game': 20, 'get_history': 30,
                 'get_public_games': 30, 'get_history_game': 30, 'get_lobby_games': 60,
-                'join_private_invite': 40, 'start_private_invite': 20}
+                'join_private_invite': 40, 'start_private_invite': 20, 'challenge_action': 20}
 
 
 def socket_payload_valid(args):
@@ -1241,7 +1241,7 @@ def register_player(data):
         SESSIONS[token] = sid
         SID_TOKENS[sid] = token
         SID_EXPIRES[sid] = expires
-        emit('session_ready', {'profile': player_profile})
+        emit('session_ready', {'profile': player_profile, 'challenge_action_v1': True})
         requested_game_id = (data or {}).get('resume_game_id', '')
         game_id, game = game_for_player(token)
         if game_id and (not requested_game_id or requested_game_id == game_id):
@@ -1848,9 +1848,9 @@ def telegram_invite_create():
     return jsonify({'invite_id': invite_id, 'status': 'waiting'})
 
 
-def _notify_invite_changed(invite_id):
+def _notify_invite_changed(invite_id, skip_sid=None):
     # Only a refresh hint; no identity, session or game data is broadcast.
-    socketio.emit('private_invite_changed', {'invite_id': invite_id}, to='invite:' + invite_id)
+    socketio.emit('private_invite_changed', {'invite_id': invite_id}, to='invite:' + invite_id, skip_sid=skip_sid)
 
 
 def _claim_invite_in_transaction(conn, invite, token):
@@ -1874,9 +1874,13 @@ def _invite_view(invite, token, conn):
     is_opponent = token == invite.get('opponent_token')
     settings = json.loads(invite['settings_json']) if invite.get('settings_json') else None
     # The UI needs only the display name; avoid loading or invalidating a full player profile.
-    setter = conn.execute('SELECT username FROM players WHERE token=?',
-                          (invite['settings_setter'],)).fetchone() if invite.get('settings_setter') else None
-    setter_profile = {'username': setter['username']} if setter else None
+    if 'setter_username' in invite:
+        name = invite['setter_username']
+    else:
+        setter = conn.execute('SELECT username FROM players WHERE token=?',
+                              (invite['settings_setter'],)).fetchone() if invite.get('settings_setter') else None
+        name = setter['username'] if setter else None
+    setter_profile = {'username': name} if name is not None else None
     role = 'player' if is_owner or is_opponent else 'spectator'
     return {'invite_id': invite['invite_id'], 'status': invite['status'], 'role': role,
             'is_owner': is_owner, 'is_opponent': is_opponent, 'settings_locked': bool(settings),
@@ -1885,50 +1889,78 @@ def _invite_view(invite, token, conn):
             'game_id': invite.get('game_id')}
 
 
-def _challenge_response(invite_id, action, settings=None):
+def _challenge_response(invite_id, action, settings=None, socket_token=None, socket_sid=None):
     """One checkout/commit per HTTP operation. Keep the existing auth and rate limits."""
     started = time.monotonic()
     changed = False
     error = None
+    if not isinstance(invite_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{16}', invite_id):
+        return jsonify({'error': 'invitation_not_found'}), 404
     try:
         with db_connect() as conn:
-            token = telegram_auth_token(conn)
+            token = telegram_auth_token(conn) if socket_token is None else socket_token
             if not token.startswith('tg:'):
                 return jsonify({'error': 'telegram_auth_required'}), 401
             if not rate_allowed(('invite-read' if action == 'read' else 'invite-write', token),
                                 45 if action == 'read' else 20):
                 return jsonify({'error': 'rate_limited'}), 429
-            invite = invite_row(invite_id, conn)
-            if not invite:
-                return jsonify({'error': 'invitation_not_found'}), 404
-            invite, changed = _claim_invite_in_transaction(conn, invite, token)
-            if action != 'read' and token not in (invite['owner_token'], invite.get('opponent_token')):
-                return jsonify({'error': 'spectators_cannot_change_settings' if action == 'settings' else 'spectators_cannot_ready'}), 403
+            # Common path: confirm an existing player's settings/readiness in one SQL
+            # statement. The seat, waiting status and lock predicates are atomic.
+            # RETURNING includes only a display name from the player table; never a token in the response.
+            fast = None
             if action == 'settings':
-                row = conn.execute("UPDATE telegram_invites SET settings_json=?,settings_setter=? WHERE invite_id=? "
-                                   "AND settings_json IS NULL AND status='waiting' RETURNING *",
-                                   (json.dumps(settings), token, invite_id)).fetchone()
-                if row is None:
-                    invite = invite_row(invite_id, conn)
-                    # Return the authoritative state even if another player won the race.
-                    error = 'settings_already_locked'
-                else:
-                    invite = dict(row)
-                    changed = True
+                fast = conn.execute(
+                    "UPDATE telegram_invites SET settings_json=?,settings_setter=? WHERE invite_id=? "
+                    "AND (owner_token=? OR opponent_token=?) AND settings_json IS NULL AND status='waiting' "
+                    "RETURNING *, (SELECT username FROM players WHERE token=?) AS setter_username",
+                    (json.dumps(settings), token, invite_id, token, token, token)).fetchone()
             elif action == 'ready':
-                if not invite.get('settings_json'):
-                    error = 'settings_not_saved'
-                else:
-                    col = 'owner_ready' if token == invite['owner_token'] else 'opponent_ready'
-                    if not invite[col] and invite['status'] == 'waiting':
-                        row = conn.execute(f"UPDATE telegram_invites SET {col}=1 WHERE invite_id=? AND status='waiting' RETURNING *", (invite_id,)).fetchone()
-                        invite = dict(row) if row is not None else invite_row(invite_id, conn)
-                        changed = changed or row is not None
-            if not invite:
-                return jsonify({'error': 'invitation_not_found'}), 404
-            view = _invite_view(invite, token, conn)
+                fast = conn.execute(
+                    "UPDATE telegram_invites SET "
+                    "owner_ready=CASE WHEN owner_token=? THEN 1 ELSE owner_ready END, "
+                    "opponent_ready=CASE WHEN opponent_token=? THEN 1 ELSE opponent_ready END "
+                    "WHERE invite_id=? AND status='waiting' AND settings_json IS NOT NULL "
+                    "AND ((owner_token=? AND owner_ready=0) OR (opponent_token=? AND opponent_ready=0)) "
+                    "RETURNING *, (SELECT username FROM players WHERE token=telegram_invites.settings_setter) AS setter_username",
+                    (token, token, invite_id, token, token)).fetchone()
+            if fast is not None:
+                changed = True
+                view = _invite_view(dict(fast), token, conn)
+            else:
+                invite = invite_row(invite_id, conn)
+                if not invite:
+                    return jsonify({'error': 'invitation_not_found'}), 404
+                invite, changed = _claim_invite_in_transaction(conn, invite, token)
+                if action != 'read' and token not in (invite['owner_token'], invite.get('opponent_token')):
+                    return jsonify({'error': 'spectators_cannot_change_settings' if action == 'settings' else 'spectators_cannot_ready'}), 403
+                if action == 'settings':
+                    row = conn.execute("UPDATE telegram_invites SET settings_json=?,settings_setter=? WHERE invite_id=? "
+                                       "AND settings_json IS NULL AND status='waiting' RETURNING *",
+                                       (json.dumps(settings), token, invite_id)).fetchone()
+                    if row is None:
+                        invite = invite_row(invite_id, conn)
+                        # Return the authoritative state even if another player won the race.
+                        error = 'settings_already_locked'
+                    else:
+                        invite = dict(row)
+                        changed = True
+                elif action == 'ready':
+                    if not invite.get('settings_json'):
+                        error = 'settings_not_saved'
+                    else:
+                        col = 'owner_ready' if token == invite['owner_token'] else 'opponent_ready'
+                        if not invite[col] and invite['status'] == 'waiting':
+                            row = conn.execute(f"UPDATE telegram_invites SET {col}=1 WHERE invite_id=? AND status='waiting' RETURNING *", (invite_id,)).fetchone()
+                            invite = dict(row) if row is not None else invite_row(invite_id, conn)
+                            changed = changed or row is not None
+                if not invite:
+                    return jsonify({'error': 'invitation_not_found'}), 404
+                view = _invite_view(invite, token, conn)
         if changed:
-            _notify_invite_changed(invite_id)
+            if socket_sid is None:
+                _notify_invite_changed(invite_id)
+            else:
+                _notify_invite_changed(invite_id, skip_sid=socket_sid)
         if error:
             return jsonify({'error': error, **view}), 409
         return jsonify(view if action == 'read' else {'ok': True, 'both_ready': bool(view['owner_ready'] and view['opponent_ready']), **view})
@@ -1944,22 +1976,54 @@ def telegram_invite_get(invite_id):
     return _challenge_response(invite_id, 'read')
 
 
-@app.post('/telegram/invites/<invite_id>/settings')
-def telegram_invite_settings(invite_id):
-    data = request.get_json(silent=True)
+def _challenge_settings(data):
     if not isinstance(data, dict):
-        return jsonify({'error': 'invalid_settings'}), 400
+        return None
     control = str(data.get('control', ''))
     side = str(data.get('side', 'random'))
     rated = data.get('rated', True)
     if not parse_control(control) or side not in ('white', 'black', 'random') or type(rated) is not bool:
+        return None
+    return {'control': control, 'rated': rated, 'side': side}
+
+
+@app.post('/telegram/invites/<invite_id>/settings')
+def telegram_invite_settings(invite_id):
+    settings = _challenge_settings(request.get_json(silent=True))
+    if settings is None:
         return jsonify({'error': 'invalid_settings'}), 400
-    return _challenge_response(invite_id, 'settings', {'control': control, 'rated': rated, 'side': side})
+    return _challenge_response(invite_id, 'settings', settings)
 
 
 @app.post('/telegram/invites/<invite_id>/ready')
 def telegram_invite_ready(invite_id):
     return _challenge_response(invite_id, 'ready')
+
+
+@secure_event('challenge_action')
+def challenge_action(data):
+    # The same registered, signed Telegram session used by multiplayer. No
+    # client-supplied identity; enforce expiry and shared invitation write budget.
+    sid = request.sid
+    token = SID_TOKENS.get(sid, '')
+    if (not token.startswith('tg:') or SID_EXPIRES.get(sid, 0) <= time.time()
+            or SESSIONS.get(token) != sid):
+        return {'status': 401, 'data': {'error': 'telegram_auth_required'}}
+    action = data.get('action')
+    if action not in ('settings', 'ready'):
+        return {'status': 400, 'data': {'error': 'invalid_action'}}
+    settings = _challenge_settings(data) if action == 'settings' else None
+    if action == 'settings' and settings is None:
+        return {'status': 400, 'data': {'error': 'invalid_settings'}}
+    # Share HTTP capacity so a new transport cannot bypass DB resource limits.
+    if not HTTP_DATA_SLOTS.acquire(blocking=False):
+        return {'status': 503, 'data': {'error': 'server_busy'}}
+    try:
+        response = app.make_response(_challenge_response(data.get('invite_id'), action, settings,
+                                                        socket_token=token, socket_sid=sid))
+        return {'status': response.status_code, 'data': response.get_json()}
+    finally:
+        HTTP_DATA_SLOTS.release()
 
 
 @secure_event('start_private_invite')
