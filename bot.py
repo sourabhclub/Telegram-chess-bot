@@ -13,6 +13,7 @@ from telegram import (
     InlineKeyboardMarkup,
     InlineQueryResultArticle,
     InputTextMessageContent,
+    LinkPreviewOptions,
     KeyboardButton,
     ReplyKeyboardMarkup,
     Update,
@@ -162,7 +163,7 @@ async def inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         invite_id = await asyncio.to_thread(create_telegram_invite_for_user, user.id, user.username or "", user.first_name or "", user.last_name or "")
         deep_link = f"https://t.me/{BOT_USERNAME}?startapp=invite_{invite_id}"
         share_url = "https://t.me/share/url?url=" + quote(deep_link, safe="") + "&text=" + quote("Join my Chess Arena challenge! ♟", safe="")
-        preview_url = "https://raw.githubusercontent.com/sourabhclub/Telegram-chess-bot/main/chess_preview.png"
+        preview_url = "https://sourabhclub.github.io/Telegram-chess-bot/chess_preview.png"
         result = InlineQueryResultArticle(
             id=invite_id,
             title="♟ Chess Challenge",
@@ -172,8 +173,10 @@ async def inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -
                 message_text=("♟ *Chess Arena — Chess Challenge*\n\n"
                               "Challenge a player in a real-time match.\n"
                               "Choose the settings, confirm readiness and play.\n"
-                              "Spectators are welcome."),
+                              "Spectators are welcome.\n\n"
+                              f"[Chess Arena preview]({preview_url})"),
                 parse_mode="Markdown",
+                link_preview_options=LinkPreviewOptions(is_disabled=False, url=preview_url, prefer_large_media=True, show_above_text=True),
             ),
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("▶ Join Match", url=deep_link)],
