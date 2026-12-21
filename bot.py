@@ -11,7 +11,8 @@ from urllib.parse import quote
 from telegram import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
-    InlineQueryResultPhoto,
+    InlineQueryResultArticle,
+    InputTextMessageContent,
     KeyboardButton,
     ReplyKeyboardMarkup,
     Update,
@@ -56,22 +57,24 @@ def main_menu() -> ReplyKeyboardMarkup:
 
 def launch_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
-        [[InlineKeyboardButton("♟ Enter The Game", web_app=WebAppInfo(url=MINI_APP_URL))]]
+        [[InlineKeyboardButton("♟ Join Match", web_app=WebAppInfo(url=MINI_APP_URL))]]
     )
 
 
 WELCOME = (
-    "♟ *Welcome to Chess Arena!*\\n\\n"
-    "Play online chess, challenge friends, and track your games.\\n\\n"
-    "Tap *Play Chess* to open the full-screen game."
+    "♟ *Welcome to Chess Arena!*\n\n"
+    "⚔️ Challenge real players\n🤖 Play against Stockfish\n"
+    "📊 Review your moves and track your rating\n\n"
+    "Choose *Play Chess* to enter the arena."
 )
 
 HELP_TEXT = (
-    "📖 *Chess Arena Help*\\n\\n"
-    "• *Play Chess* — opens Chess Arena in Telegram.\\n"
-    "• *Create New Game* — opens the game so you can choose your settings.\\n"
-    "• *Invite Friends* — share Chess Arena with a friend.\\n\\n"
-    "Group inline card is available by typing @SourabhChessBot in a group."
+    "📖 *Chess Arena — Help*\n\n"
+    "• *Play Chess* — Open the Mini App.\n"
+    "• *Create New Game* — Create a Chess Challenge.\n"
+    "• *Invite Friends* — Share a match invitation.\n"
+    "• *Game Analysis* — Review completed games or import PGN inside the app.\n\n"
+    f"In a group, type @{BOT_USERNAME} and select the Chess Challenge result."
 )
 
 
@@ -80,13 +83,13 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         invite_id = context.args[0][7:]
         invite_url = MINI_APP_URL + "?invite=" + quote(invite_id, safe="")
         await update.effective_message.reply_text(
-            "♟ Private Chess Arena invitation. Open the same game link to play or watch.",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("Enter The Game", web_app=WebAppInfo(url=invite_url))]]),
+            "♟ Chess Challenge! Open the match to play or watch.",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("Join Match", web_app=WebAppInfo(url=invite_url))]]),
         )
         return
     if context.args and context.args[0].startswith("groupgame"):
         await update.effective_message.reply_text(
-            "♟ Chess Arena challenge\n\nCreate a private game and share its unique link.",
+            "♟ Chess Arena challenge\n\nCreate a Chess Challenge and share its unique link.",
             reply_markup=launch_keyboard(),
         )
         return
@@ -106,21 +109,21 @@ async def create_game(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         user = update.effective_user
         invite_id = await asyncio.to_thread(create_telegram_invite_for_user, user.id, user.username or "", user.first_name or "", user.last_name or "")
         deep_link = f"https://t.me/{BOT_USERNAME}?startapp=invite_{invite_id}"
-        share_url = "https://t.me/share/url?url=" + quote(deep_link, safe="") + "&text=" + quote("Join my private Chess Arena game! ♟", safe="")
+        share_url = "https://t.me/share/url?url=" + quote(deep_link, safe="") + "&text=" + quote("Join my Chess Arena challenge! ♟", safe="")
         keyboard = InlineKeyboardMarkup([
-            [InlineKeyboardButton("♟ Enter The Game", url=deep_link)],
-            [InlineKeyboardButton("👥 Share Game Link", url=share_url)],
+            [InlineKeyboardButton("♟ Join Match", url=deep_link)],
+            [InlineKeyboardButton("👥 Invite Player", url=share_url)],
         ])
         await update.effective_message.reply_photo(
             photo="https://raw.githubusercontent.com/sourabhclub/Telegram-chess-bot/main/chess_preview.png",
-            caption=("♟ *Chess Arena — Private Game*\n\n"
+            caption=("♟ *Chess Arena — Chess Challenge*\n\n"
                      "A unique invitation is ready. You or your friend can set the settings first. "
                      "The first save locks them. One opponent can play; others can watch and chat."),
             parse_mode="Markdown", reply_markup=keyboard,
         )
     except Exception as exc:
         logger.warning("Could not create private invitation (%s)", type(exc).__name__)
-        await update.effective_message.reply_text("Could not create a private game right now. Please try again.")
+        await update.effective_message.reply_text("Could not create a challenge right now. Please try again.")
 
 
 async def invite_friends(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -129,14 +132,14 @@ async def invite_friends(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         user = update.effective_user
         invite_id = await asyncio.to_thread(create_telegram_invite_for_user, user.id, user.username or "", user.first_name or "", user.last_name or "")
         deep_link = f"https://t.me/{BOT_USERNAME}?startapp=invite_{invite_id}"
-        share_url = "https://t.me/share/url?url=" + quote(deep_link, safe="") + "&text=" + quote("Join my private Chess Arena game! ♟", safe="")
+        share_url = "https://t.me/share/url?url=" + quote(deep_link, safe="") + "&text=" + quote("Join my Chess Arena challenge! ♟", safe="")
         keyboard = InlineKeyboardMarkup([
-            [InlineKeyboardButton("♟ Enter The Game", url=deep_link)],
-            [InlineKeyboardButton("👥 Share Game Link", url=share_url)],
+            [InlineKeyboardButton("♟ Join Match", url=deep_link)],
+            [InlineKeyboardButton("👥 Invite Player", url=share_url)],
         ])
         await update.effective_message.reply_photo(
             photo="https://raw.githubusercontent.com/sourabhclub/Telegram-chess-bot/main/chess_preview.png",
-            caption="♟ *Chess Arena — Private Game*\n\nShare this unique invitation with a friend. The first player to save settings locks the match settings.",
+            caption="♟ *Chess Arena — Chess Challenge*\n\nShare this unique invitation with a friend. The first player to save settings locks the match settings.",
             parse_mode="Markdown", reply_markup=keyboard,
         )
     except Exception as exc:
@@ -157,23 +160,23 @@ async def inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         user = update.inline_query.from_user
         invite_id = await asyncio.to_thread(create_telegram_invite_for_user, user.id, user.username or "", user.first_name or "", user.last_name or "")
         deep_link = f"https://t.me/{BOT_USERNAME}?startapp=invite_{invite_id}"
-        share_url = "https://t.me/share/url?url=" + quote(deep_link, safe="") + "&text=" + quote("Join my private Chess Arena game! ♟", safe="")
+        share_url = "https://t.me/share/url?url=" + quote(deep_link, safe="") + "&text=" + quote("Join my Chess Arena challenge! ♟", safe="")
         preview_url = "https://raw.githubusercontent.com/sourabhclub/Telegram-chess-bot/main/chess_preview.png"
-        result = InlineQueryResultPhoto(
+        result = InlineQueryResultArticle(
             id=invite_id,
-            photo_url=preview_url,
+            title="♟ Chess Challenge",
+            description="Tap to send an invitation · Play or spectate",
             thumbnail_url=preview_url,
-            photo_width=1536,
-            photo_height=864,
-            title="Chess Arena — Private Game",
-            description="Private chess invitation · Invite a player · Spectators welcome",
-            caption=("♟ *Chess Arena — Private Game*\n\n"
-                     "Create a private match and invite a friend. The first player to save settings locks them.\n"
-                     "Two players can play; others can watch and chat."),
-            parse_mode="Markdown",
+            input_message_content=InputTextMessageContent(
+                message_text=("♟ *Chess Arena — Chess Challenge*\n\n"
+                              "Challenge a player in a real-time match.\n"
+                              "Choose the settings, confirm readiness and play.\n"
+                              "Spectators are welcome."),
+                parse_mode="Markdown",
+            ),
             reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("▶ Enter The Game", url=deep_link)],
-                [InlineKeyboardButton("↗ Share Game Link", url=share_url)],
+                [InlineKeyboardButton("▶ Join Match", url=deep_link)],
+                [InlineKeyboardButton("↗ Invite Player", url=share_url)],
             ]),
         )
         await update.inline_query.answer([result], cache_time=0, is_personal=True)
@@ -202,6 +205,9 @@ def build_application() -> Application:
     application = Application.builder().token(BOT_TOKEN).build()
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("help", help_command))
+    application.add_handler(CommandHandler("play", play))
+    application.add_handler(CommandHandler("challenge", create_game))
+    application.add_handler(CommandHandler("invite", invite_friends))
     application.add_handler(InlineQueryHandler(inline_game_card))
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, menu_text))
     application.add_error_handler(error_handler)
