@@ -26,7 +26,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from flask import jsonify, request
 from telegram import Update
 
-from server import app, socketio, create_telegram_invite_for_user, rate_allowed
+from server import app, socketio, create_telegram_invite_for_user, rate_allowed, abuse_notice
 from bot import BOT_TOKEN, MINI_APP_URL, build_application
 
 logging.basicConfig(
@@ -112,7 +112,11 @@ async def _initialize_bot() -> None:
 @app.post(WEBHOOK_PATH)
 def telegram_webhook():
     supplied_secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+    # A separate budget for invalid secrets cannot exhaust the valid webhook budget.
     if not WEBHOOK_SECRET or not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", supplied_secret) or not hmac.compare_digest(supplied_secret, WEBHOOK_SECRET):
+        if not rate_allowed(('invalid-webhook', request.remote_addr or 'unknown'), 180):
+            abuse_notice('invalid_webhook')
+            return jsonify({"ok": False, "error": "rate_limited"}), 429, {'Retry-After': '60'}
         return jsonify({"ok": False, "error": "unauthorized"}), 403
     if not bot_ready.is_set() or bot_application is None:
         return jsonify({"ok": False, "error": "bot_starting"}), 503
@@ -122,7 +126,10 @@ def telegram_webhook():
     update_id = payload['update_id']
     # Serialize queue acceptance; repeated Telegram deliveries do not create
     # duplicate invitations or replies during the bounded in-process window.
-    with UPDATE_LOCK:
+    if not UPDATE_LOCK.acquire(timeout=0.25):
+        abuse_notice('webhook_queue_busy')
+        return jsonify({"ok": False, "error": "queue_busy"}), 503, {'Retry-After': '1'}
+    try:
         now = time.monotonic()
         while RECENT_UPDATES and (next(iter(RECENT_UPDATES.values())) + UPDATE_TTL <= now):
             RECENT_UPDATES.popitem(last=False)
@@ -148,6 +155,8 @@ def telegram_webhook():
         RECENT_UPDATES[update_id] = now
         if len(RECENT_UPDATES) > UPDATE_MAX:
             RECENT_UPDATES.popitem(last=False)
+    finally:
+        UPDATE_LOCK.release()
     return jsonify({"ok": True})
 
 

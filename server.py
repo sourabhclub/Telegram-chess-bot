@@ -44,18 +44,44 @@ app.config.update(MAX_CONTENT_LENGTH=256 * 1024, DEBUG=False, PROPAGATE_EXCEPTIO
 RATE_LOCK = threading.Lock()
 RATE_BUCKETS = {}
 RATE_MAX_KEYS = 20000
+RATE_NEXT_SWEEP = 0.0
+# Limits are per process. The immediate peer may be a shared Render proxy.
+# Do not trust arbitrary forwarding headers or ban a shared proxy address.
+HTTP_AUTH_SLOTS = threading.BoundedSemaphore(4)
+HTTP_DATA_SLOTS = threading.BoundedSemaphore(8)
+SOCKET_READ_SLOTS = threading.BoundedSemaphore(4)
+SOCKET_CONNECTION_LOCK = threading.Lock()
+SOCKET_CONNECTIONS = {}
+SOCKET_CONNECTION_MAX = 200
+SOCKET_PENDING_MAX = 50
+SOCKET_PENDING_TTL = 120
+ABUSE_LOG_LOCK = threading.Lock()
+ABUSE_LOG_NEXT = 0.0
+
+
+def abuse_notice(kind):
+    """Sample operational warnings without recording IPs, tokens or payloads."""
+    global ABUSE_LOG_NEXT
+    now = time.monotonic()
+    with ABUSE_LOG_LOCK:
+        if now < ABUSE_LOG_NEXT:
+            return
+        ABUSE_LOG_NEXT = now + 30
+    app.logger.warning('Abuse or capacity control activated: %s', kind)
 
 
 def rate_allowed(key, limit, window=60):
+    global RATE_NEXT_SWEEP
     now = time.monotonic()
     with RATE_LOCK:
+        if now >= RATE_NEXT_SWEEP:
+            for stale in [k for k, v in RATE_BUCKETS.items() if now >= v[0]]:
+                RATE_BUCKETS.pop(stale, None)
+            RATE_NEXT_SWEEP = now + 5
         entry = RATE_BUCKETS.get(key)
         if entry is None or now >= entry[0]:
-            if len(RATE_BUCKETS) >= RATE_MAX_KEYS:
-                for stale in [k for k, v in RATE_BUCKETS.items() if now >= v[0]]:
-                    RATE_BUCKETS.pop(stale, None)
-                if key not in RATE_BUCKETS and len(RATE_BUCKETS) >= RATE_MAX_KEYS:
-                    return False
+            if key not in RATE_BUCKETS and len(RATE_BUCKETS) >= RATE_MAX_KEYS:
+                return False
             RATE_BUCKETS[key] = (now + window, 1)
             return True
         if entry[1] >= limit:
@@ -73,6 +99,12 @@ def _peer():
 @app.before_request
 def protect_http():
     origin = request.headers.get('Origin')
+    # Limit even invalid/preflight traffic before parsing a request body.
+    # Root health probes from Render and signed webhooks remain separate.
+    if request.path.startswith('/telegram/') and request.path != '/telegram/webhook':
+        if not rate_allowed(('http-ingress', _peer()), 1800):
+            abuse_notice('http_ingress')
+            return jsonify({'error': 'rate_limited'}), 429, {'Retry-After': '60'}
     if origin and origin not in ALLOWED_ORIGINS:
         return jsonify({'error': 'origin_not_allowed'}), 403
     if request.method == 'OPTIONS':
@@ -82,9 +114,28 @@ def protect_http():
     if request.path.startswith('/telegram/'):
         if not rate_allowed(('http', _peer()), 600):
             return jsonify({'error': 'rate_limited'}), 429, {'Retry-After': '60'}
-        if request.path == '/telegram/auth' and request.content_length is not None and request.content_length > 16384:
-            return jsonify({'error': 'request_too_large'}), 413
+        if request.path == '/telegram/auth':
+            if request.content_length is not None and request.content_length > 16384:
+                return jsonify({'error': 'request_too_large'}), 413
+            if not rate_allowed(('auth-peer', _peer()), 180):
+                abuse_notice('auth_ingress')
+                return jsonify({'error': 'rate_limited'}), 429, {'Retry-After': '60'}
+            slots = HTTP_AUTH_SLOTS
+        else:
+            slots = HTTP_DATA_SLOTS
+        if not slots.acquire(blocking=False):
+            abuse_notice('http_capacity')
+            return jsonify({'error': 'server_busy'}), 503, {'Retry-After': '1'}
+        # Flask teardown releases admission even if the route raises an exception.
+        request.environ['chess.admission'] = slots
     return None
+
+
+@app.teardown_request
+def release_http_admission(_error):
+    slots = request.environ.pop('chess.admission', None)
+    if slots is not None:
+        slots.release()
 
 
 @app.after_request
@@ -115,6 +166,40 @@ def generic_server_error(_error):
 socketio = SocketIO(app, cors_allowed_origins=sorted(ALLOWED_ORIGINS), cors_credentials=False,
                     manage_session=False, ping_interval=25, ping_timeout=30,
                     async_mode='threading', max_http_buffer_size=16384)
+
+
+# Engine.IO handshakes happen before the Socket.IO connect callback. Bound new
+# handshakes at the WSGI boundary; do not throttle established polling or upgrades.
+_socket_wsgi = app.wsgi_app
+
+
+def protect_engine_handshake(environ, start_response):
+    if (environ.get('PATH_INFO', '').rstrip('/') == '/socket.io' and
+            environ.get('REQUEST_METHOD') == 'GET'):
+        from urllib.parse import parse_qs
+        try:
+            query = environ.get('QUERY_STRING', '')
+            if len(query) > 4096:
+                raise ValueError('query_too_large')
+            args = parse_qs(query, max_num_fields=32)
+        except ValueError:
+            start_response('400 Bad Request', [('Content-Type', 'text/plain'), ('Content-Length', '11')])
+            return [b'Bad request']
+        if not args.get('sid'):
+            if (len(socketio.server.eio.sockets) >= SOCKET_CONNECTION_MAX + SOCKET_PENDING_MAX or
+                    not rate_allowed(('engine-handshake', environ.get('REMOTE_ADDR') or 'unknown'), 600) or
+                    not rate_allowed(('engine-handshake-total',), 900)):
+                abuse_notice('engine_handshake')
+                headers = [('Content-Type', 'text/plain'), ('Retry-After', '60'), ('Content-Length', '12')]
+                origin = environ.get('HTTP_ORIGIN')
+                if origin in ALLOWED_ORIGINS:
+                    headers.extend([('Access-Control-Allow-Origin', origin), ('Vary', 'Origin')])
+                start_response('429 Too Many Requests', headers)
+                return [b'Rate limited']
+    return _socket_wsgi(environ, start_response)
+
+
+app.wsgi_app = protect_engine_handshake
 
 STATE_LOCK = threading.RLock()
 FINISH_LOCK = threading.RLock()
@@ -161,6 +246,11 @@ def secure_event(event):
         def guarded(*args):
             sid = request.sid
             token = SID_TOKENS.get(sid)
+            # Count malformed events before producing any error broadcasts.
+            if (not rate_allowed(('socket-peer', _peer()), 6000) or
+                    not rate_allowed(('socket-ingress', sid), 480)):
+                abuse_notice('socket_ingress')
+                return {'ok': False, 'message': 'Too many requests. Try again shortly.'}
             if event != 'register_player':
                 if not token or SID_EXPIRES.get(sid, float('inf')) <= time.time():
                     emit('error_message', {'message': 'Session expired or unavailable. Reopen Chess Arena.'})
@@ -182,6 +272,21 @@ def secure_event(event):
                 if event != 'game_chat':
                     emit('action_error', {'action': event, 'message': 'Too many requests. Try again shortly.'})
                 return {'ok': False, 'message': 'Too many requests. Try again shortly.'}
+            # Isolate expensive reads and registration from gameplay events.
+            if event in ('register_player', 'get_history', 'get_history_game',
+                         'get_public_games', 'get_current_games', 'get_profile',
+                         'watch_game', 'join_private_invite'):
+                if not SOCKET_READ_SLOTS.acquire(blocking=False):
+                    abuse_notice('socket_read_capacity')
+                    if event == 'register_player':
+                        emit('session_retry', {'message': 'Server busy. Retrying connection.'})
+                    else:
+                        emit('action_error', {'action': event, 'message': 'Server busy. Try again shortly.'})
+                    return {'ok': False, 'message': 'Server busy. Try again shortly.'}
+                try:
+                    return fn(*args)
+                finally:
+                    SOCKET_READ_SLOTS.release()
             return fn(*args)
         socketio.on(event)(guarded)
         return guarded
@@ -192,7 +297,20 @@ def secure_event(event):
 def socket_connected(auth=None):
     if not rate_allowed(('connect-ip', _peer()), 600):
         return False
+    with SOCKET_CONNECTION_LOCK:
+        pending = sum(1 for sid in SOCKET_CONNECTIONS if sid not in SID_TOKENS)
+        if len(SOCKET_CONNECTIONS) >= SOCKET_CONNECTION_MAX or pending >= SOCKET_PENDING_MAX:
+            abuse_notice('socket_capacity')
+            return False
+        SOCKET_CONNECTIONS[request.sid] = time.monotonic()
     return True
+
+
+def expired_pending_sockets(now=None):
+    now = time.monotonic() if now is None else now
+    with SOCKET_CONNECTION_LOCK:
+        return [sid for sid, started in SOCKET_CONNECTIONS.items()
+                if sid not in SID_TOKENS and now - started >= SOCKET_PENDING_TTL]
 
 REMATCH_REQUESTS = {}  # finished_game_id -> set(player tokens)
 PLAYER_CACHE = {}
@@ -291,6 +409,10 @@ def db_connect():
     try:
         raw = _checkout_pg()
         try:
+            # Transaction-local settings work with direct and transaction-pooled PostgreSQL.
+            # Do not change DATABASE_URL, SSL settings or persistent server configuration.
+            raw.execute("SELECT set_config('statement_timeout','30000',true), "
+                        "set_config('lock_timeout','5000',true)")
             yield PostgresConnection(raw)
             raw.commit()
             reusable = True
@@ -318,6 +440,11 @@ def db_connect():
 def init_db():
     with db_connect() as conn:
         if USE_POSTGRES:
+            # Inspect existing objects once and skip no-op DDL that can still take locks.
+            existing_columns = {}
+            for row in conn.execute('SELECT table_name,column_name FROM information_schema.columns '
+                                    'WHERE table_schema=current_schema()').fetchall():
+                existing_columns.setdefault(row['table_name'], set()).add(row['column_name'])
             statements = [
                 '''CREATE TABLE IF NOT EXISTS players (
                     token TEXT PRIMARY KEY, username TEXT NOT NULL, rating INTEGER NOT NULL DEFAULT 1200,
@@ -345,8 +472,12 @@ def init_db():
                 '''CREATE TABLE IF NOT EXISTS active_games (
                     game_id TEXT PRIMARY KEY, state_json TEXT NOT NULL, updated DOUBLE PRECISION NOT NULL)'''
             ]
+            created_tables = set()
             for statement in statements:
-                conn.execute(statement)
+                table = statement.split()[5]
+                if table not in existing_columns:
+                    conn.execute(statement)
+                    created_tables.add(table)
             for statement in (
                 "ALTER TABLE history ADD COLUMN IF NOT EXISTS final_fen TEXT DEFAULT ''",
                 "ALTER TABLE history ADD COLUMN IF NOT EXISTS white_rating INTEGER DEFAULT 1200",
@@ -355,8 +486,14 @@ def init_db():
                 "ALTER TABLE private_game_chat ADD COLUMN IF NOT EXISTS avatar TEXT DEFAULT ''",
                 "ALTER TABLE telegram_invites ADD COLUMN IF NOT EXISTS settings_setter TEXT",
             ):
-                conn.execute(statement)
+                fields = statement.split()
+                table, column = fields[2], fields[8]
+                if table not in created_tables and column not in existing_columns.get(table, set()):
+                    conn.execute(statement)
+            existing_indexes = {row['indexname'] for row in conn.execute(
+                'SELECT indexname FROM pg_indexes WHERE schemaname=current_schema()').fetchall()}
         else:
+            existing_indexes = set()
             conn.execute('''CREATE TABLE IF NOT EXISTS players (
                 token TEXT PRIMARY KEY, username TEXT NOT NULL, rating INTEGER NOT NULL DEFAULT 1200,
                 avatar TEXT DEFAULT '', games INTEGER NOT NULL DEFAULT 0,
@@ -401,7 +538,8 @@ def init_db():
             'CREATE INDEX IF NOT EXISTS idx_private_chat_game_id ON private_game_chat(game_id,id)',
             'CREATE INDEX IF NOT EXISTS idx_invites_game_id ON telegram_invites(game_id)',
         ):
-            conn.execute(statement)
+            if statement.split()[5] not in existing_indexes:
+                conn.execute(statement)
 
 
 def safe_avatar(value):
@@ -580,8 +718,9 @@ def restore_active_games():
                 if chats.get(row['game_id']):
                     game['chat'] = chats[row['game_id']]
             GAMES[row['game_id']] = game
-    except Exception:
-        app.logger.exception('Could not restore persistent active games')
+    except Exception as exc:
+        app.logger.error('Could not restore persistent active games (%s)', type(exc).__name__)
+        raise RuntimeError('Active game restoration failed') from None
 
 
 def private_game_save(game_id, game):
@@ -625,8 +764,9 @@ def restore_private_games():
                     'private_invite_id': row['invite_id']}
             if chats.get(row['game_id']): game['chat'] = chats[row['game_id']]
             GAMES[row['game_id']] = game
-    except Exception:
-        app.logger.exception('Could not restore persistent private games')
+    except Exception as exc:
+        app.logger.error('Could not restore persistent private games (%s)', type(exc).__name__)
+        raise RuntimeError('Private game restoration failed') from None
 
 
 def invite_row_by_game(game_id):
@@ -637,9 +777,22 @@ def invite_row_by_game(game_id):
 
 
 
-init_db()
-restore_active_games()
-restore_private_games()
+def initialize_storage():
+    started = time.monotonic()
+    for label, action in (('schema check', init_db), ('active game restore', restore_active_games),
+                          ('private game restore', restore_private_games)):
+        app.logger.warning('Chess Arena startup: %s started', label)
+        step = time.monotonic()
+        try:
+            action()
+        except Exception as exc:
+            app.logger.error('Chess Arena startup: %s failed (%s)', label, type(exc).__name__)
+            raise RuntimeError('Chess Arena storage startup failed: ' + label) from None
+        app.logger.warning('Chess Arena startup: %s completed in %.3fs', label, time.monotonic() - step)
+    app.logger.warning('Chess Arena storage ready in %.3fs', time.monotonic() - started)
+
+
+initialize_storage()
 
 
 def get_player(token):
@@ -898,8 +1051,10 @@ def timer_worker():
             next_expiry_check = time.monotonic() + 30
             with STATE_LOCK:
                 expired = [sid for sid, expires in SID_EXPIRES.items() if expires <= time.time()]
-            for sid in expired:
-                socketio.server.disconnect(sid, namespace='/')
+            for sid in set(expired + expired_pending_sockets()):
+                # Recheck pending status before disconnecting to avoid expiring a new login.
+                if sid in expired or sid not in SID_TOKENS:
+                    socketio.server.disconnect(sid, namespace='/')
         with STATE_LOCK:
             now = time.monotonic()
             for game_id, game in list(GAMES.items()):
@@ -968,20 +1123,40 @@ def home():
     return jsonify({'name': 'Chess Arena', 'status': 'online'})
 
 
+HEALTH_LOCK = threading.Lock()
+HEALTH_RESULT = None
+HEALTH_UNTIL = 0.0
+
+
 @app.get('/health')
 def health():
+    global HEALTH_RESULT, HEALTH_UNTIL
+    # Cache only a short-lived health result, never an authentication decision.
+    # A flood cannot make each probe consume another PostgreSQL connection.
+    if HEALTH_RESULT is not None and time.monotonic() < HEALTH_UNTIL:
+        body, code = HEALTH_RESULT
+        return jsonify(body), code
+    if not HEALTH_LOCK.acquire(blocking=False):
+        return jsonify({'status': 'checking'}), 503, {'Retry-After': '1'}
     try:
-        with db_connect() as conn:
-            conn.execute('SELECT 1').fetchone()
-        return jsonify({
-            'status': 'ok',
-            'database': 'postgresql' if USE_POSTGRES else 'sqlite',
-            'persistent_storage': bool(USE_POSTGRES),
-        })
-    except Exception:
-        app.logger.exception('Health check database query failed')
-        return jsonify({'status': 'error', 'database': 'postgresql' if USE_POSTGRES else 'sqlite',
-                        'persistent_storage': bool(USE_POSTGRES), 'database_connected': False}), 503
+        if HEALTH_RESULT is not None and time.monotonic() < HEALTH_UNTIL:
+            body, code = HEALTH_RESULT
+            return jsonify(body), code
+        body = {'database': 'postgresql' if USE_POSTGRES else 'sqlite',
+                'persistent_storage': bool(USE_POSTGRES)}
+        try:
+            with db_connect() as conn:
+                conn.execute('SELECT 1').fetchone()
+            body['status'], code = 'ok', 200
+        except Exception as exc:
+            app.logger.warning('Health check failed (%s)', type(exc).__name__)
+            body.update(status='error', database_connected=False)
+            code = 503
+        HEALTH_RESULT = (body, code)
+        HEALTH_UNTIL = time.monotonic() + 3
+        return jsonify(body), code
+    finally:
+        HEALTH_LOCK.release()
 
 
 def public_games_list():
@@ -1566,8 +1741,10 @@ def get_pgn(data):
 
 
 @socketio.on('disconnect')
-def disconnect():
+def disconnect(reason=None):
     sid = request.sid
+    with SOCKET_CONNECTION_LOCK:
+        SOCKET_CONNECTIONS.pop(sid, None)
     with STATE_LOCK:
         token = SID_TOKENS.pop(sid, None)
         SID_EXPIRES.pop(sid, None)
@@ -1635,7 +1812,7 @@ def telegram_auth():
         profile['avatar'] = safe_avatar(profile['avatar'])
         return jsonify({'player_token': session_token, 'profile': profile, 'telegram_id': user['id']})
     except Exception:
-        app.logger.exception('Telegram login storage unavailable')
+        app.logger.warning('Telegram login storage unavailable')
         return jsonify({'error': 'database_temporarily_unavailable'}), 503
 
 
