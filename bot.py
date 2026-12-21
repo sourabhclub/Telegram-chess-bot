@@ -4,6 +4,7 @@ The inline card opens the bot in private chat first; the private-chat button the
 opens the Mini App. A game-specific invite/join flow is a separate backend step.
 """
 import logging
+import asyncio
 import os
 from urllib.parse import quote
 
@@ -101,7 +102,7 @@ async def create_game(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     try:
         from server import create_telegram_invite_for_user
         user = update.effective_user
-        invite_id = create_telegram_invite_for_user(user.id, user.username or "", user.first_name or "")
+        invite_id = await asyncio.to_thread(create_telegram_invite_for_user, user.id, user.username or "", user.first_name or "", user.last_name or "")
         deep_link = f"https://t.me/{BOT_USERNAME}?startapp=invite_{invite_id}"
         share_url = "https://t.me/share/url?url=" + quote(deep_link, safe="") + "&text=" + quote("Join my private Chess Arena game! ♟", safe="")
         keyboard = InlineKeyboardMarkup([
@@ -124,7 +125,7 @@ async def invite_friends(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     try:
         from server import create_telegram_invite_for_user
         user = update.effective_user
-        invite_id = create_telegram_invite_for_user(user.id, user.username or "", user.first_name or "")
+        invite_id = await asyncio.to_thread(create_telegram_invite_for_user, user.id, user.username or "", user.first_name or "", user.last_name or "")
         deep_link = f"https://t.me/{BOT_USERNAME}?startapp=invite_{invite_id}"
         share_url = "https://t.me/share/url?url=" + quote(deep_link, safe="") + "&text=" + quote("Join my private Chess Arena game! ♟", safe="")
         keyboard = InlineKeyboardMarkup([
@@ -152,7 +153,7 @@ async def inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     try:
         from server import create_telegram_invite_for_user
         user = update.inline_query.from_user
-        invite_id = create_telegram_invite_for_user(user.id, user.username or "", user.first_name or "")
+        invite_id = await asyncio.to_thread(create_telegram_invite_for_user, user.id, user.username or "", user.first_name or "", user.last_name or "")
         deep_link = f"https://t.me/{BOT_USERNAME}?startapp=invite_{invite_id}"
         share_url = "https://t.me/share/url?url=" + quote(deep_link, safe="") + "&text=" + quote("Join my private Chess Arena game! ♟", safe="")
         preview_url = "https://raw.githubusercontent.com/sourabhclub/Telegram-chess-bot/main/chess_preview.png"

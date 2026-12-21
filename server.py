@@ -7,6 +7,7 @@ import sqlite3
 import threading
 import time
 import queue
+from contextlib import contextmanager
 from io import StringIO
 
 import chess
@@ -63,29 +64,92 @@ app.logger.info('Chess Arena database mode: %s', 'PostgreSQL' if USE_POSTGRES el
 
 
 class PostgresConnection:
-    """Compatibility layer translating existing SQLite qmark parameters for psycopg 3."""
+    """Translate SQLite qmark parameters for psycopg 3."""
     def __init__(self, raw):
         self.raw = raw
-
-    def __enter__(self):
-        self.raw.__enter__()
-        return self
-
-    def __exit__(self, exc_type, exc, tb):
-        return self.raw.__exit__(exc_type, exc, tb)
 
     def execute(self, sql, params=()):
         return self.raw.execute(sql.replace('?', '%s'), params)
 
 
+# Bounded, lazy connection reuse; no additional dependency required.
+# Each checkout belongs to exactly one transaction/thread. Never retry writes.
+PG_POOL_SIZE = 6
+PG_IDLE_MAX = 60.0
+PG_IDLE_CHECK = 20.0
+PG_SLOTS = threading.BoundedSemaphore(PG_POOL_SIZE)
+PG_IDLE = queue.LifoQueue(maxsize=PG_POOL_SIZE)
+
+
+def _close_pg(raw):
+    try:
+        raw.close()
+    except Exception:
+        app.logger.warning('Could not close PostgreSQL connection', exc_info=True)
+
+
+def _checkout_pg():
+    import psycopg
+    from psycopg.rows import dict_row
+    while True:
+        try:
+            raw, returned = PG_IDLE.get_nowait()
+        except queue.Empty:
+            return psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=15)
+        age = time.monotonic() - returned
+        if raw.closed or raw.broken or age >= PG_IDLE_MAX:
+            _close_pg(raw)
+            continue
+        if age >= PG_IDLE_CHECK:
+            try:
+                raw.execute('SELECT 1')
+                raw.rollback()
+            except Exception:
+                _close_pg(raw)
+                continue
+        return raw
+
+
+@contextmanager
 def db_connect():
-    if USE_POSTGRES:
-        import psycopg
-        from psycopg.rows import dict_row
-        return PostgresConnection(psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=15))
-    conn = sqlite3.connect(DB_PATH, timeout=15)
-    conn.row_factory = sqlite3.Row
-    return conn
+    if not USE_POSTGRES:
+        conn = sqlite3.connect(DB_PATH, timeout=15)
+        conn.row_factory = sqlite3.Row
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+        return
+    if not PG_SLOTS.acquire(timeout=20):
+        raise TimeoutError('Database connection pool busy')
+    raw = None
+    reusable = False
+    try:
+        raw = _checkout_pg()
+        try:
+            yield PostgresConnection(raw)
+            raw.commit()
+            reusable = True
+        except BaseException:
+            try:
+                raw.rollback()
+                reusable = True
+            except Exception:
+                pass
+            raise
+    finally:
+        try:
+            if raw is not None:
+                if reusable and not raw.closed and not raw.broken:
+                    try:
+                        PG_IDLE.put_nowait((raw, time.monotonic()))
+                    except queue.Full:
+                        _close_pg(raw)
+                else:
+                    _close_pg(raw)
+        finally:
+            PG_SLOTS.release()
 
 
 def init_db():
@@ -167,18 +231,31 @@ def init_db():
             invite_columns = {row['name'] for row in conn.execute('PRAGMA table_info(telegram_invites)').fetchall()}
             if 'settings_setter' not in invite_columns:
                 conn.execute('ALTER TABLE telegram_invites ADD COLUMN settings_setter TEXT')
+        for statement in (
+            'CREATE INDEX IF NOT EXISTS idx_history_white_id ON history(white_token,id)',
+            'CREATE INDEX IF NOT EXISTS idx_history_black_id ON history(black_token,id)',
+            'CREATE INDEX IF NOT EXISTS idx_history_game_id ON history(game_id)',
+            'CREATE INDEX IF NOT EXISTS idx_private_chat_game_id ON private_game_chat(game_id,id)',
+            'CREATE INDEX IF NOT EXISTS idx_invites_game_id ON telegram_invites(game_id)',
+        ):
+            conn.execute(statement)
+
+
+def _upsert_telegram_player(conn, telegram_id, first_name='', avatar='', last_name=''):
+    token = 'tg:' + str(telegram_id)
+    label = (' '.join(x for x in (str(first_name or '').strip(), str(last_name or '').strip()) if x) or ('Player-' + str(telegram_id)[-5:])).strip()[:32]
+    # Preserve rating, game counters and existing avatar when none is supplied.
+    row = conn.execute(
+        "INSERT INTO players(token,username,rating,avatar) VALUES(?,?,1200,?) "
+        "ON CONFLICT(token) DO UPDATE SET username=excluded.username, "
+        "avatar=CASE WHEN excluded.avatar != '' THEN excluded.avatar ELSE players.avatar END "
+        "RETURNING *", (token, label, str(avatar or '')[:500])).fetchone()
+    return token, dict(row)
 
 
 def ensure_telegram_player(telegram_id, username='', first_name='', avatar='', last_name=''):
-    token = 'tg:' + str(telegram_id)
-    # Display the person's Telegram name; username remains an internal identifier only.
-    label = (' '.join(x for x in (str(first_name or '').strip(), str(last_name or '').strip()) if x) or ('Player-' + str(telegram_id)[-5:])).strip()[:32]
     with db_connect() as conn:
-        row = conn.execute('SELECT token FROM players WHERE token=?', (token,)).fetchone()
-        if row is None:
-            conn.execute('INSERT INTO players(token,username,rating,avatar) VALUES(?,?,1200,?)', (token, label, str(avatar or '')[:500]))
-        elif label or avatar:
-            conn.execute('UPDATE players SET username=?, avatar=CASE WHEN ? != ? THEN ? ELSE avatar END WHERE token=?', (label, str(avatar or ''), '', str(avatar or '')[:500], token))
+        token, _ = _upsert_telegram_player(conn, telegram_id, first_name, avatar, last_name)
     with PLAYER_CACHE_LOCK:
         PLAYER_CACHE.pop(token, None)
     return token
@@ -302,6 +379,10 @@ def restore_active_games():
     try:
         with db_connect() as conn:
             rows = conn.execute('SELECT game_id,state_json FROM active_games').fetchall()
+            chats = {}
+            for chat in conn.execute('SELECT c.game_id,c.username,c.message,c.color,c.time,c.avatar FROM private_game_chat c JOIN active_games g ON g.game_id=c.game_id ORDER BY c.id').fetchall():
+                item = dict(chat)
+                chats.setdefault(item.pop('game_id'), []).append(item)
         for row in rows:
             if row['game_id'] in GAMES:
                 continue
@@ -319,10 +400,8 @@ def restore_active_games():
                 'result': data.get('result'), 'private_invite_id': data.get('private_invite_id')
             }
             if game.get('private_invite_id'):
-                with db_connect() as conn:
-                    chat_rows = conn.execute('SELECT username,message,color,time,avatar FROM private_game_chat WHERE game_id=? ORDER BY id', (row['game_id'],)).fetchall()
-                if chat_rows:
-                    game['chat'] = [dict(x) for x in chat_rows]
+                if chats.get(row['game_id']):
+                    game['chat'] = chats[row['game_id']]
             GAMES[row['game_id']] = game
     except Exception:
         app.logger.exception('Could not restore persistent active games')
@@ -348,7 +427,11 @@ def private_game_save(game_id, game):
 def restore_private_games():
     try:
         with db_connect() as conn:
-            rows = conn.execute('SELECT game_id,state_json FROM private_game_state').fetchall()
+            rows = conn.execute('SELECT game_id,state_json,invite_id FROM private_game_state').fetchall()
+            chats = {}
+            for chat in conn.execute('SELECT c.game_id,c.username,c.message,c.color,c.time,c.avatar FROM private_game_chat c JOIN private_game_state g ON g.game_id=c.game_id ORDER BY c.id').fetchall():
+                item = dict(chat)
+                chats.setdefault(item.pop('game_id'), []).append(item)
         for row in rows:
             if row['game_id'] in GAMES:
                 continue
@@ -362,10 +445,8 @@ def restore_private_games():
                     'created_at': data.get('created_at', time.time()), 'control': data.get('control', '10+0'),
                     'chat': data.get('chat', []), 'draw_offer': data.get('draw_offer'), 'saved': bool(data.get('saved')),
                     'rated': bool(data.get('rated', True)), 'result': data.get('result'),
-                    'private_invite_id': invite_row_by_game(row['game_id'])}
-            with db_connect() as conn:
-                chat_rows = conn.execute('SELECT username,message,color,time,avatar FROM private_game_chat WHERE game_id=? ORDER BY id', (row['game_id'],)).fetchall()
-            if chat_rows: game['chat'] = [dict(x) for x in chat_rows]
+                    'private_invite_id': row['invite_id']}
+            if chats.get(row['game_id']): game['chat'] = chats[row['game_id']]
             GAMES[row['game_id']] = game
     except Exception:
         app.logger.exception('Could not restore persistent private games')
@@ -394,7 +475,7 @@ def get_player(token):
     with db_connect() as conn:
         row = conn.execute('SELECT * FROM players WHERE token=?', (token,)).fetchone()
         if row is None:
-            conn.execute('INSERT INTO players(token,username,rating) VALUES(?,?,1200)',
+            conn.execute('INSERT INTO players(token,username,rating) VALUES(?,?,1200) ON CONFLICT(token) DO NOTHING',
                          (token, 'Player-' + token[-5:].upper()))
             row = conn.execute('SELECT * FROM players WHERE token=?', (token,)).fetchone()
         player = dict(row)
@@ -746,19 +827,31 @@ def register_player(data):
     if token.startswith('tg:'):
         emit('error_message', {'message': 'Telegram session verification required. Reopen the Mini App.'})
         return
-    with db_connect() as conn:
-        tg_session = conn.execute('SELECT player_token FROM telegram_sessions WHERE session_token=? AND expires>?',
-                                  (token, time.time())).fetchone()
-    if tg_session:
-        token = tg_session['player_token']
+    started = time.monotonic()
+    try:
+        with db_connect() as conn:
+            tg_session = conn.execute(
+                'SELECT s.player_token,p.username,p.rating,p.avatar,p.games,p.wins,p.losses,p.draws '
+                'FROM telegram_sessions s JOIN players p ON p.token=s.player_token '
+                'WHERE s.session_token=? AND s.expires>?', (token, time.time())).fetchone()
+        if tg_session:
+            token = tg_session['player_token']
+            player_profile = {key: tg_session[key] for key in ('username', 'rating', 'avatar', 'games', 'wins', 'losses', 'draws')}
+        else:
+            player_profile = profile_data(token)
+    except Exception:
+        app.logger.exception('Player registration storage unavailable')
+        emit('session_retry', {'message': 'Session storage is temporarily unavailable.'})
+        return
     sid = request.sid
+    app.logger.info('Player registration storage completed in %.3fs', time.monotonic() - started)
     with STATE_LOCK:
         old_sid = SESSIONS.get(token)
         if old_sid and old_sid != sid:
             SID_TOKENS.pop(old_sid, None)
         SESSIONS[token] = sid
         SID_TOKENS[sid] = token
-        emit('session_ready', {'player_token': token, 'profile': profile_data(token)})
+        emit('session_ready', {'player_token': token, 'profile': player_profile})
         requested_game_id = (data or {}).get('resume_game_id', '')
         game_id, game = game_for_player(token)
         if game_id and (not requested_game_id or requested_game_id == game_id):
@@ -1312,14 +1405,21 @@ def _telegram_user_from_init_data(init_data):
 def telegram_auth():
     try:
         user = _telegram_user_from_init_data((request.get_json(silent=True) or {}).get('initData', ''))
-        token = ensure_telegram_player(user['id'], user.get('username', ''), user.get('first_name', ''), user.get('photo_url', ''), user.get('last_name', ''))
+    except (ValueError, TypeError, AttributeError):
+        return jsonify({'error': 'telegram_verification_failed'}), 401
+    try:
         session_token = secrets.token_urlsafe(32)
         with db_connect() as conn:
+            token, player = _upsert_telegram_player(conn, user['id'], user.get('first_name', ''), user.get('photo_url', ''), user.get('last_name', ''))
             conn.execute('INSERT INTO telegram_sessions(session_token,player_token,expires) VALUES(?,?,?)',
                          (session_token, token, time.time() + 7 * 86400))
-        return jsonify({'player_token': session_token, 'profile': profile_data(token), 'telegram_id': user['id']})
-    except Exception as exc:
-        return jsonify({'error': str(exc) or 'telegram_auth_failed'}), 401
+        with PLAYER_CACHE_LOCK:
+            PLAYER_CACHE.pop(token, None)
+        profile = {key: player[key] for key in ('username', 'rating', 'avatar', 'games', 'wins', 'losses', 'draws')}
+        return jsonify({'player_token': session_token, 'profile': profile, 'telegram_id': user['id']})
+    except Exception:
+        app.logger.exception('Telegram login storage unavailable')
+        return jsonify({'error': 'database_temporarily_unavailable'}), 503
 
 
 @app.post('/telegram/invites/create')
@@ -1478,11 +1578,13 @@ def join_private_invite(data):
 
 
 def create_telegram_invite_for_user(telegram_user_id, username='', first_name='', last_name=''):
-    token = ensure_telegram_player(telegram_user_id, username, first_name, '', last_name)
     invite_id = secrets.token_urlsafe(12)
     with db_connect() as conn:
+        token, _ = _upsert_telegram_player(conn, telegram_user_id, first_name, '', last_name)
         conn.execute('INSERT INTO telegram_invites(invite_id,owner_token,created) VALUES(?,?,?)',
                      (invite_id, token, time.time()))
+    with PLAYER_CACHE_LOCK:
+        PLAYER_CACHE.pop(token, None)
     return invite_id
 
 

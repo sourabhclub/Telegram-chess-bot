@@ -18,6 +18,7 @@ import logging
 import os
 import re
 import threading
+import time
 from concurrent.futures import TimeoutError as FutureTimeout
 
 from flask import jsonify, request
@@ -41,6 +42,7 @@ bot_loop = asyncio.new_event_loop()
 bot_application = None
 bot_ready = threading.Event()
 bot_start_error = None
+bot_start_seconds = None
 
 
 def _run_bot_loop() -> None:
@@ -66,7 +68,8 @@ def _valid_configuration() -> bool:
 
 async def _initialize_bot() -> None:
     """Initialize Telegram in the background; mark ready only after all stages succeed."""
-    global bot_application, bot_start_error
+    global bot_application, bot_start_error, bot_start_seconds
+    started = time.monotonic()
     try:
         logger.info("Telegram startup: building application")
         bot_application = build_application()
@@ -86,7 +89,9 @@ async def _initialize_bot() -> None:
         )
 
         bot_start_error = None
+        bot_start_seconds = round(time.monotonic() - started, 3)
         bot_ready.set()
+        logger.info("Telegram initialization completed in %.3f seconds", bot_start_seconds)
         logger.info("Telegram bot is READY; webhook registered at %s", PUBLIC_BASE_URL + WEBHOOK_PATH)
     except Exception as exc:
         bot_start_error = f"{type(exc).__name__}: {exc}" or type(exc).__name__
@@ -132,7 +137,7 @@ def telegram_webhook():
 
 @app.get("/telegram/status")
 def telegram_status():
-    return jsonify({"status": "ready" if bot_ready.is_set() else "starting"})
+    return jsonify({"status": "ready" if bot_ready.is_set() else "starting", "startup_seconds": bot_start_seconds})
 
 
 @app.get("/telegram/diagnostics")
