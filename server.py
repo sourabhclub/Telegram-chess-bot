@@ -7,6 +7,10 @@ import sqlite3
 import threading
 import time
 import queue
+import re
+from functools import wraps
+from inspect import signature
+from urllib.parse import urlsplit
 from contextlib import contextmanager
 from io import StringIO
 
@@ -18,18 +22,99 @@ from flask_socketio import SocketIO, emit, join_room
 app = Flask(__name__)
 app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', secrets.token_hex(32))
 
-# Allow the GitHub Pages Mini App to call the Render HTTP API.
-# Socket.IO has its own CORS configuration below; it does not cover Flask routes.
+# Browser/WebView origins are an additional boundary, never an authentication mechanism.
+def _origin(url):
+    try:
+        p = urlsplit(url)
+        if p.scheme in ('https', 'http') and p.netloc and not p.username and not p.password:
+            return p.scheme + '://' + p.netloc
+    except (ValueError, TypeError):
+        pass
+    return ''
+
+
+ALLOWED_ORIGINS = {'https://sourabhclub.github.io', 'https://telegram-chess-bot-7qtq.onrender.com'}
+for _url in (os.environ.get('MINI_APP_URL', ''), os.environ.get('SITE_URL', ''),
+             os.environ.get('RENDER_EXTERNAL_URL', ''), *os.environ.get('CHESS_ALLOWED_ORIGINS', '').split(',')):
+    if _origin(_url.strip()):
+        ALLOWED_ORIGINS.add(_origin(_url.strip()))
+app.config.update(MAX_CONTENT_LENGTH=256 * 1024, DEBUG=False, PROPAGATE_EXCEPTIONS=False)
+
+# Bounded, process-local fixed-window abuse controls; no external service required.
+RATE_LOCK = threading.Lock()
+RATE_BUCKETS = {}
+RATE_MAX_KEYS = 20000
+
+
+def rate_allowed(key, limit, window=60):
+    now = time.monotonic()
+    with RATE_LOCK:
+        entry = RATE_BUCKETS.get(key)
+        if entry is None or now >= entry[0]:
+            if len(RATE_BUCKETS) >= RATE_MAX_KEYS:
+                for stale in [k for k, v in RATE_BUCKETS.items() if now >= v[0]]:
+                    RATE_BUCKETS.pop(stale, None)
+                if key not in RATE_BUCKETS and len(RATE_BUCKETS) >= RATE_MAX_KEYS:
+                    return False
+            RATE_BUCKETS[key] = (now + window, 1)
+            return True
+        if entry[1] >= limit:
+            return False
+        RATE_BUCKETS[key] = (entry[0], entry[1] + 1)
+        return True
+
+
+def _peer():
+    # Do not trust a caller-controlled X-Forwarded-For header. Behind a reverse
+    # proxy this may be shared, hence generous aggregate limits.
+    return request.remote_addr or 'unknown'
+
+
+@app.before_request
+def protect_http():
+    origin = request.headers.get('Origin')
+    if origin and origin not in ALLOWED_ORIGINS:
+        return jsonify({'error': 'origin_not_allowed'}), 403
+    if request.method == 'OPTIONS':
+        return '', 204
+    if request.path == '/telegram/webhook':
+        return None  # authenticated and bounded separately in launcher
+    if request.path.startswith('/telegram/'):
+        if not rate_allowed(('http', _peer()), 600):
+            return jsonify({'error': 'rate_limited'}), 429, {'Retry-After': '60'}
+        if request.path == '/telegram/auth' and request.content_length is not None and request.content_length > 16384:
+            return jsonify({'error': 'request_too_large'}), 413
+    return None
+
+
 @app.after_request
 def add_http_cors_headers(response):
-    response.headers['Access-Control-Allow-Origin'] = '*'
-    response.headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
-    response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization'
-    response.headers['Access-Control-Max-Age'] = '86400'
+    origin = request.headers.get('Origin')
+    if origin in ALLOWED_ORIGINS:
+        response.headers['Access-Control-Allow-Origin'] = origin
+        response.headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
+        response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization'
+        response.headers['Access-Control-Max-Age'] = '600'
+    response.vary.add('Origin')
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['Referrer-Policy'] = 'no-referrer'
+    response.headers['Cache-Control'] = 'no-store'
     return response
 
-socketio = SocketIO(app, cors_allowed_origins='*', manage_session=False,
-                    ping_interval=25, ping_timeout=30, async_mode='threading')
+
+@app.errorhandler(413)
+def request_too_large(_error):
+    return jsonify({'error': 'request_too_large'}), 413
+
+
+@app.errorhandler(500)
+def generic_server_error(_error):
+    return jsonify({'error': 'internal_server_error'}), 500
+
+
+socketio = SocketIO(app, cors_allowed_origins=sorted(ALLOWED_ORIGINS), cors_credentials=False,
+                    manage_session=False, ping_interval=25, ping_timeout=30,
+                    async_mode='threading', max_http_buffer_size=16384)
 
 STATE_LOCK = threading.RLock()
 FINISH_LOCK = threading.RLock()
@@ -38,6 +123,77 @@ LOBBY = {}         # request_id -> {owner, control, side, rated, created}
 GAMES = {}         # game_id -> in-memory active/finished game
 SESSIONS = {}      # token -> current Socket.IO SID
 SID_TOKENS = {}    # SID -> token
+SID_EXPIRES = {}   # signed Telegram session expiry; guest credentials are separate
+GUEST_TOKEN_RE = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}')
+SESSION_TOKEN_RE = re.compile(r'(?:ts:)?[A-Za-z0-9_-]{43}')
+EVENT_LIMITS = {'register_player': 12, 'game_chat': 24, 'set_profile': 8,
+                'create_lobby_game': 8, 'join_lobby_game': 20, 'get_history': 30,
+                'get_public_games': 30, 'get_history_game': 30, 'get_lobby_games': 60,
+                'join_private_invite': 40, 'start_private_invite': 20}
+
+
+def socket_payload_valid(args):
+    if not args:
+        return True
+    if len(args) != 1 or not isinstance(args[0], dict) or len(args[0]) > 16:
+        return False
+    for k, v in args[0].items():
+        if not isinstance(k, str) or len(k) > 64:
+            return False
+        if isinstance(v, str):
+            if len(v) > 1024:
+                return False
+        elif v is not None and type(v) not in (bool, int, float):
+            return False
+    # Identifiers used as dict keys and SQL parameters must have expected types.
+    for k in ('game_id', 'resume_game_id', 'request_id', 'invite_id', 'player_token', 'move', 'control', 'side'):
+        if k in args[0] and (not isinstance(args[0][k], str) or len(args[0][k]) > 200):
+            return False
+    if 'id' in args[0] and (type(args[0]['id']) is not int or not 0 < args[0]['id'] < 2**63):
+        return False
+    return True
+
+
+def secure_event(event):
+    def decorate(fn):
+        fn_signature = signature(fn)
+        @wraps(fn)
+        def guarded(*args):
+            sid = request.sid
+            token = SID_TOKENS.get(sid)
+            if event != 'register_player':
+                if not token or SID_EXPIRES.get(sid, float('inf')) <= time.time():
+                    emit('error_message', {'message': 'Session expired or unavailable. Reopen Chess Arena.'})
+                    if token:
+                        socketio.server.disconnect(sid, namespace='/')
+                    return {'ok': False, 'message': 'Session unavailable.'}
+            try:
+                fn_signature.bind(*args)
+                valid_arity = True
+            except TypeError:
+                valid_arity = False
+            if not valid_arity or not socket_payload_valid(args):
+                emit('action_error', {'action': event, 'message': 'Invalid request.'})
+                return {'ok': False, 'message': 'Invalid request.'}
+            identity = token or sid
+            if (not rate_allowed(('socket-total', identity), 360) or
+                    not rate_allowed(('socket-event', identity, event), EVENT_LIMITS.get(event, 120)) or
+                    (event == 'register_player' and not rate_allowed(('register-ip', _peer()), 300))):
+                if event != 'game_chat':
+                    emit('action_error', {'action': event, 'message': 'Too many requests. Try again shortly.'})
+                return {'ok': False, 'message': 'Too many requests. Try again shortly.'}
+            return fn(*args)
+        socketio.on(event)(guarded)
+        return guarded
+    return decorate
+
+
+@socketio.on('connect')
+def socket_connected(auth=None):
+    if not rate_allowed(('connect-ip', _peer()), 600):
+        return False
+    return True
+
 REMATCH_REQUESTS = {}  # finished_game_id -> set(player tokens)
 PLAYER_CACHE = {}
 PLAYER_CACHE_LOCK = threading.RLock()
@@ -95,7 +251,14 @@ def _checkout_pg():
         try:
             raw, returned = PG_IDLE.get_nowait()
         except queue.Empty:
-            return psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=15)
+            kwargs = {'row_factory': dict_row, 'connect_timeout': 15}
+            if os.environ.get('RENDER_EXTERNAL_URL'):
+                # Preserve stronger verification options already set by the owner.
+                from psycopg.conninfo import conninfo_to_dict
+                sslmode = conninfo_to_dict(DATABASE_URL).get('sslmode', '')
+                if sslmode not in ('require', 'verify-ca', 'verify-full'):
+                    kwargs['sslmode'] = 'require'
+            return psycopg.connect(DATABASE_URL, **kwargs)
         age = time.monotonic() - returned
         if raw.closed or raw.broken or age >= PG_IDLE_MAX:
             _close_pg(raw)
@@ -241,6 +404,18 @@ def init_db():
             conn.execute(statement)
 
 
+def safe_avatar(value):
+    if not isinstance(value, str) or len(value) > 500 or any(ord(c) < 32 for c in value):
+        return ''
+    try:
+        parsed = urlsplit(value)
+        if parsed.scheme == 'https' and parsed.hostname and not parsed.username and not parsed.password:
+            return value
+    except ValueError:
+        pass
+    return ''
+
+
 def _upsert_telegram_player(conn, telegram_id, first_name='', avatar='', last_name=''):
     token = 'tg:' + str(telegram_id)
     label = (' '.join(x for x in (str(first_name or '').strip(), str(last_name or '').strip()) if x) or ('Player-' + str(telegram_id)[-5:])).strip()[:32]
@@ -249,7 +424,7 @@ def _upsert_telegram_player(conn, telegram_id, first_name='', avatar='', last_na
         "INSERT INTO players(token,username,rating,avatar) VALUES(?,?,1200,?) "
         "ON CONFLICT(token) DO UPDATE SET username=excluded.username, "
         "avatar=CASE WHEN excluded.avatar != '' THEN excluded.avatar ELSE players.avatar END "
-        "RETURNING *", (token, label, str(avatar or '')[:500])).fetchone()
+        "RETURNING *", (token, label, safe_avatar(avatar))).fetchone()
     return token, dict(row)
 
 
@@ -264,7 +439,7 @@ def ensure_telegram_player(telegram_id, username='', first_name='', avatar='', l
 def telegram_auth_token():
     auth = request.headers.get('Authorization', '')
     raw = auth[7:] if auth.startswith('Bearer ') else ''
-    if not raw:
+    if not SESSION_TOKEN_RE.fullmatch(raw):
         return ''
     with db_connect() as conn:
         row = conn.execute('SELECT player_token FROM telegram_sessions WHERE session_token=? AND expires>?',
@@ -273,6 +448,8 @@ def telegram_auth_token():
 
 
 def invite_row(invite_id):
+    if not isinstance(invite_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{16}', invite_id):
+        return None
     with db_connect() as conn:
         row = conn.execute('SELECT * FROM telegram_invites WHERE invite_id=?', (invite_id,)).fetchone()
     return dict(row) if row else None
@@ -486,7 +663,9 @@ def get_player(token):
 
 def profile_data(token):
     p = get_player(token)
-    return {key: p[key] for key in ('username', 'rating', 'avatar', 'games', 'wins', 'losses', 'draws')}
+    result = {key: p[key] for key in ('username', 'rating', 'avatar', 'games', 'wins', 'losses', 'draws')}
+    result['avatar'] = safe_avatar(result['avatar'])
+    return result
 
 
 def game_for_player(token, active_only=True):
@@ -712,8 +891,15 @@ def finish_game(game_id, game, result):
 
 
 def timer_worker():
+    next_expiry_check = 0.0
     while True:
         socketio.sleep(0.2)
+        if time.monotonic() >= next_expiry_check:
+            next_expiry_check = time.monotonic() + 30
+            with STATE_LOCK:
+                expired = [sid for sid, expires in SID_EXPIRES.items() if expires <= time.time()]
+            for sid in expired:
+                socketio.server.disconnect(sid, namespace='/')
         with STATE_LOCK:
             now = time.monotonic()
             for game_id, game in list(GAMES.items()):
@@ -786,14 +972,11 @@ def home():
 def health():
     try:
         with db_connect() as conn:
-            players_count = conn.execute('SELECT COUNT(*) AS n FROM players').fetchone()['n']
-            history_count = conn.execute('SELECT COUNT(*) AS n FROM history').fetchone()['n']
+            conn.execute('SELECT 1').fetchone()
         return jsonify({
             'status': 'ok',
             'database': 'postgresql' if USE_POSTGRES else 'sqlite',
             'persistent_storage': bool(USE_POSTGRES),
-            'players': int(players_count),
-            'saved_games': int(history_count),
         })
     except Exception:
         app.logger.exception('Health check database query failed')
@@ -804,7 +987,7 @@ def health():
 def public_games_list():
     items = []
     for game_id, game in GAMES.items():
-        if game.get('result') or game['board'].is_game_over():
+        if game.get('result') or game['board'].is_game_over() or game.get('private_invite_id'):
             continue
         white = get_player(game['white_token'])
         black = get_player(game['black_token'])
@@ -818,27 +1001,35 @@ def public_games_list():
     return items
 
 
-@socketio.on('register_player')
+@secure_event('register_player')
 def register_player(data):
     token = (data or {}).get('player_token', '')
-    if not isinstance(token, str) or not token or len(token) > 200:
-        emit('error_message', {'message': 'Invalid player session. Refresh the page.'})
+    if not isinstance(token, str) or not (GUEST_TOKEN_RE.fullmatch(token) or SESSION_TOKEN_RE.fullmatch(token)):
+        emit('error_message', {'message': 'Invalid player session. Reopen Chess Arena.'})
         return
-    if token.startswith('tg:'):
-        emit('error_message', {'message': 'Telegram session verification required. Reopen the Mini App.'})
+    if request.sid in SID_TOKENS:
+        emit('error_message', {'message': 'Session already registered.'})
         return
     started = time.monotonic()
     try:
-        with db_connect() as conn:
-            tg_session = conn.execute(
-                'SELECT s.player_token,p.username,p.rating,p.avatar,p.games,p.wins,p.losses,p.draws '
-                'FROM telegram_sessions s JOIN players p ON p.token=s.player_token '
-                'WHERE s.session_token=? AND s.expires>?', (token, time.time())).fetchone()
+        tg_session = None
+        if SESSION_TOKEN_RE.fullmatch(token):
+            with db_connect() as conn:
+                tg_session = conn.execute(
+                    'SELECT s.player_token,s.expires,p.username,p.rating,p.avatar,p.games,p.wins,p.losses,p.draws '
+                    'FROM telegram_sessions s JOIN players p ON p.token=s.player_token '
+                    'WHERE s.session_token=? AND s.expires>?', (token, time.time())).fetchone()
         if tg_session:
             token = tg_session['player_token']
+            expires = float(tg_session['expires'])
             player_profile = {key: tg_session[key] for key in ('username', 'rating', 'avatar', 'games', 'wins', 'losses', 'draws')}
-        else:
+            player_profile['avatar'] = safe_avatar(player_profile['avatar'])
+        elif GUEST_TOKEN_RE.fullmatch(token):
+            expires = float('inf')
             player_profile = profile_data(token)
+        else:
+            emit('session_invalid', {'message': 'Telegram session expired. Reopen Chess Arena.'})
+            return
     except Exception:
         app.logger.exception('Player registration storage unavailable')
         emit('session_retry', {'message': 'Session storage is temporarily unavailable.'})
@@ -846,12 +1037,18 @@ def register_player(data):
     sid = request.sid
     app.logger.info('Player registration storage completed in %.3fs', time.monotonic() - started)
     with STATE_LOCK:
+        if sid in SID_TOKENS:
+            emit('error_message', {'message': 'Session already registered.'})
+            return
         old_sid = SESSIONS.get(token)
         if old_sid and old_sid != sid:
             SID_TOKENS.pop(old_sid, None)
+            SID_EXPIRES.pop(old_sid, None)
+            socketio.server.disconnect(old_sid, namespace='/')
         SESSIONS[token] = sid
         SID_TOKENS[sid] = token
-        emit('session_ready', {'player_token': token, 'profile': player_profile})
+        SID_EXPIRES[sid] = expires
+        emit('session_ready', {'profile': player_profile})
         requested_game_id = (data or {}).get('resume_game_id', '')
         game_id, game = game_for_player(token)
         if game_id and (not requested_game_id or requested_game_id == game_id):
@@ -863,7 +1060,7 @@ def register_player(data):
             try_match(token)
 
 
-@socketio.on('find_match')
+@secure_event('find_match')
 def find_match(data=None):
     data = data or {}
     sid = request.sid
@@ -891,7 +1088,7 @@ def find_match(data=None):
             emit('waiting', {'message': 'Waiting for an opponent', 'control': control, 'side': side})
 
 
-@socketio.on('join_game')
+@secure_event('join_game')
 def join_game(data):
     sid = request.sid
     game_id = (data or {}).get('game_id')
@@ -906,7 +1103,7 @@ def join_game(data):
         emit('chat_history', list(game['chat']))
 
 
-@socketio.on('make_move')
+@secure_event('make_move')
 def make_move(data):
     data = data or {}
     sid = request.sid
@@ -952,7 +1149,7 @@ def make_move(data):
             broadcast_state(game_id, game)
 
 
-@socketio.on('cancel_game')
+@secure_event('cancel_game')
 def cancel_game():
     sid = request.sid
     with STATE_LOCK:
@@ -974,7 +1171,7 @@ def cancel_game():
         emit('action_confirmed', {'action': 'cancel_game', 'message': 'Game cancelled.'})
 
 
-@socketio.on('resign')
+@secure_event('resign')
 def resign():
     sid = request.sid
     with STATE_LOCK:
@@ -988,7 +1185,7 @@ def resign():
         emit('action_confirmed', {'action': 'resign', 'message': 'You resigned.'})
 
 
-@socketio.on('draw_offer')
+@secure_event('draw_offer')
 def draw_offer():
     sid = request.sid
     with STATE_LOCK:
@@ -1010,7 +1207,7 @@ def draw_offer():
             socketio.emit('draw_offered', {'by': get_player(token)['username']}, to=opponent_sid)
 
 
-@socketio.on('draw_response')
+@secure_event('draw_response')
 def draw_response(data):
     sid = request.sid
     with STATE_LOCK:
@@ -1029,7 +1226,7 @@ def draw_response(data):
             socketio.emit('draw_declined', {'message': 'Draw offer declined.'}, to=game_id)
 
 
-@socketio.on('cancel_draw_offer')
+@secure_event('cancel_draw_offer')
 def cancel_draw_offer():
     sid = request.sid
     with STATE_LOCK:
@@ -1044,7 +1241,7 @@ def cancel_draw_offer():
         socketio.emit('draw_offer_cancelled', {'message': 'Draw offer cancelled.'}, to=game_id)
 
 
-@socketio.on('cancel_search')
+@secure_event('cancel_search')
 def cancel_search():
     sid = request.sid
     with STATE_LOCK:
@@ -1056,11 +1253,14 @@ def cancel_search():
             emit('action_error', {'action': 'cancel_search', 'message': 'You are not searching.'})
 
 
-@socketio.on('game_chat')
+@secure_event('game_chat')
 def game_chat(data):
     sid = request.sid
     data = data or {}
-    message = str(data.get('message', '')).strip()[:300]
+    raw_message = data.get('message', '')
+    if not isinstance(raw_message, str):
+        return {'ok': False, 'message': 'Invalid message.'}
+    message = raw_message.strip()[:300]
     if not message:
         return {'ok': False, 'message': 'Type a message first.'}
     try:
@@ -1074,7 +1274,7 @@ def game_chat(data):
                 return {'ok': False, 'message': 'Reconnect to chat.'}
             if token not in (game['white_token'], game['black_token']):
                 invite = invite_row(game.get('private_invite_id', '')) if game.get('private_invite_id') else None
-                if not invite or invite.get('status') not in ('started', 'finished'):
+                if not invite or invite.get('status') not in ('started', 'finished') or game_id not in socketio.server.rooms(sid, namespace='/'):
                     return {'ok': False, 'message': 'Spectator chat is unavailable.'}
             player = get_player(token)
             entry = {'username': player['username'], 'avatar': player.get('avatar', ''), 'message': message,
@@ -1099,7 +1299,7 @@ def game_chat(data):
         return {'ok': False, 'message': 'Chat could not be saved. Please retry when connected.'}
 
 
-@socketio.on('request_rematch')
+@secure_event('request_rematch')
 def request_rematch(data):
     data = data or {}
     old_game_id = data.get('game_id')
@@ -1120,7 +1320,7 @@ def request_rematch(data):
             REMATCH_REQUESTS.pop(old_game_id, None)
 
 
-@socketio.on('accept_rematch')
+@secure_event('accept_rematch')
 def accept_rematch(data):
     data = data or {}
     old_game_id = data.get('game_id')
@@ -1143,21 +1343,21 @@ def accept_rematch(data):
         start_game(pending['requester'], pending['opponent'], prefs_a, prefs_b, sid_requester, sid_opponent)
 
 
-@socketio.on('get_profile')
+@secure_event('get_profile')
 def get_profile():
     token = SID_TOKENS.get(request.sid)
     if token:
         emit('profile_data', profile_data(token))
 
 
-@socketio.on('set_profile')
+@secure_event('set_profile')
 def set_profile(data):
     token = SID_TOKENS.get(request.sid)
     if not token:
         return
     data = data or {}
     username = ' '.join(str(data.get('username', '')).split())[:24]
-    avatar = str(data.get('avatar', '')).strip()[:500]
+    avatar = safe_avatar(data.get('avatar', ''))
     if username:
         with db_connect() as conn:
             conn.execute('UPDATE players SET username=?, avatar=? WHERE token=?', (username, avatar, token))
@@ -1166,7 +1366,7 @@ def set_profile(data):
     emit('profile_data', profile_data(token))
 
 
-@socketio.on('get_history')
+@secure_event('get_history')
 def get_history():
     token = SID_TOKENS.get(request.sid)
     if not token:
@@ -1178,14 +1378,14 @@ def get_history():
     emit('history_data', [dict(row) for row in rows])
 
 
-@socketio.on('get_public_games')
+@secure_event('get_public_games')
 def get_public_games():
     with STATE_LOCK:
         live = public_games_list()
     with db_connect() as conn:
         rows = conn.execute('''SELECT id, game_id, white_name, black_name, result, pgn,
                                control, created, white_rating, black_rating, rated
-                               FROM history ORDER BY id DESC LIMIT 30''').fetchall()
+                               FROM history h WHERE NOT EXISTS (SELECT 1 FROM telegram_invites i WHERE i.game_id=h.game_id) ORDER BY id DESC LIMIT 30''').fetchall()
     completed = []
     for row in rows:
         item = dict(row)
@@ -1194,13 +1394,13 @@ def get_public_games():
     emit('public_games_data', {'live': live, 'completed': completed})
 
 
-@socketio.on('watch_game')
+@secure_event('watch_game')
 def watch_game(data):
     game_id = (data or {}).get('game_id')
     sid = request.sid
     with STATE_LOCK:
         game = GAMES.get(game_id)
-        if not game:
+        if not game or (game.get('private_invite_id') and SID_TOKENS.get(sid) not in (game['white_token'], game['black_token'])):
             emit('action_error', {'action': 'watch_game', 'message': 'This game is no longer available.'})
             return
         join_room(game_id, sid=sid)
@@ -1209,7 +1409,7 @@ def watch_game(data):
         emit('watch_game_data', payload)
 
 
-@socketio.on('create_lobby_game')
+@secure_event('create_lobby_game')
 def create_lobby_game(data):
     data = data or {}
     token = SID_TOKENS.get(request.sid)
@@ -1221,6 +1421,9 @@ def create_lobby_game(data):
         if game_for_player(token)[0]:
             emit('action_error', {'action': 'create_lobby_game', 'message': 'Finish your current game first.'})
             return
+        # One outstanding public request per account.
+        for rid in [rid for rid, item in LOBBY.items() if item['owner'] == token]:
+            LOBBY.pop(rid, None)
         request_id = secrets.token_urlsafe(8)
         LOBBY[request_id] = {'owner': token, 'control': control, 'side': side,
                              'rated': bool(data.get('rated', True)),
@@ -1242,13 +1445,13 @@ def lobby_games_list():
     return result
 
 
-@socketio.on('get_lobby_games')
+@secure_event('get_lobby_games')
 def get_lobby_games():
     with STATE_LOCK:
         emit('lobby_games_data', lobby_games_list())
 
 
-@socketio.on('join_lobby_game')
+@secure_event('join_lobby_game')
 def join_lobby_game(data):
     data = data or {}
     token = SID_TOKENS.get(request.sid)
@@ -1289,7 +1492,7 @@ def join_lobby_game(data):
         socketio.emit('lobby_games_data', lobby_games_list())
 
 
-@socketio.on('get_current_games')
+@secure_event('get_current_games')
 def get_current_games():
     token = SID_TOKENS.get(request.sid)
     if not token:
@@ -1316,7 +1519,7 @@ def get_current_games():
     emit('current_games_data', items)
 
 
-@socketio.on('get_history_game')
+@secure_event('get_history_game')
 def get_history_game(data):
     token = SID_TOKENS.get(request.sid)
     row_id = (data or {}).get('id')
@@ -1343,12 +1546,15 @@ def get_history_game(data):
             item['pgn'] = parsed.accept(chess.pgn.StringExporter(headers=True, variations=True, comments=True))
         except Exception:
             pass
+        # Player tokens are credentials, not public history fields.
+        item.pop('white_token', None)
+        item.pop('black_token', None)
         emit('history_game_data', item)
     else:
         emit('action_error', {'action': 'get_history_game', 'message': 'Game record not found.'})
 
 
-@socketio.on('get_pgn')
+@secure_event('get_pgn')
 def get_pgn(data):
     token = SID_TOKENS.get(request.sid)
     game_id = (data or {}).get('game_id')
@@ -1364,6 +1570,7 @@ def disconnect():
     sid = request.sid
     with STATE_LOCK:
         token = SID_TOKENS.pop(sid, None)
+        SID_EXPIRES.pop(sid, None)
         if token and SESSIONS.get(token) == sid:
             SESSIONS.pop(token, None)
             WAITING.pop(token, None)
@@ -1381,11 +1588,14 @@ if __name__ == '__main__':
 # ---------------- Telegram private invitation / persistent game API ----------------
 def _telegram_user_from_init_data(init_data):
     from urllib.parse import parse_qsl
-    if not init_data or not os.environ.get('TELEGRAM_BOT_TOKEN'):
+    if not isinstance(init_data, str) or not init_data or len(init_data) > 12000 or not os.environ.get('TELEGRAM_BOT_TOKEN'):
         raise ValueError('telegram_auth_required')
-    values = dict(parse_qsl(init_data, keep_blank_values=True))
+    pairs = parse_qsl(init_data, keep_blank_values=True, strict_parsing=True, max_num_fields=32)
+    values = dict(pairs)
+    if len(values) != len(pairs):
+        raise ValueError('invalid_telegram_data')
     supplied_hash = values.pop('hash', '')
-    if not supplied_hash:
+    if not re.fullmatch(r'[0-9a-f]{64}', supplied_hash):
         raise ValueError('invalid_telegram_data')
     check_string = '\n'.join(f'{k}={v}' for k, v in sorted(values.items()))
     secret_key = hmac.new(b'WebAppData', os.environ['TELEGRAM_BOT_TOKEN'].encode(), hashlib.sha256).digest()
@@ -1393,10 +1603,11 @@ def _telegram_user_from_init_data(init_data):
     if not hmac.compare_digest(expected, supplied_hash):
         raise ValueError('invalid_telegram_signature')
     auth_date = int(values.get('auth_date', '0'))
-    if abs(time.time() - auth_date) > 86400:
+    age = time.time() - auth_date
+    if age > 3600 or age < -60:
         raise ValueError('telegram_auth_expired')
     user = json.loads(values.get('user', '{}'))
-    if not user.get('id'):
+    if not isinstance(user, dict) or type(user.get('id')) is not int or not 0 < user['id'] < 2**63:
         raise ValueError('telegram_user_missing')
     return user
 
@@ -1404,18 +1615,24 @@ def _telegram_user_from_init_data(init_data):
 @app.post('/telegram/auth')
 def telegram_auth():
     try:
-        user = _telegram_user_from_init_data((request.get_json(silent=True) or {}).get('initData', ''))
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            raise ValueError('invalid_payload')
+        user = _telegram_user_from_init_data(body.get('initData', ''))
     except (ValueError, TypeError, AttributeError):
         return jsonify({'error': 'telegram_verification_failed'}), 401
     try:
-        session_token = secrets.token_urlsafe(32)
+        if not rate_allowed(('telegram-login', user['id']), 12):
+            return jsonify({'error': 'rate_limited'}), 429, {'Retry-After': '60'}
+        session_token = 'ts:' + secrets.token_urlsafe(32)
         with db_connect() as conn:
             token, player = _upsert_telegram_player(conn, user['id'], user.get('first_name', ''), user.get('photo_url', ''), user.get('last_name', ''))
             conn.execute('INSERT INTO telegram_sessions(session_token,player_token,expires) VALUES(?,?,?)',
-                         (session_token, token, time.time() + 7 * 86400))
+                         (session_token, token, time.time() + 86400))
         with PLAYER_CACHE_LOCK:
             PLAYER_CACHE.pop(token, None)
         profile = {key: player[key] for key in ('username', 'rating', 'avatar', 'games', 'wins', 'losses', 'draws')}
+        profile['avatar'] = safe_avatar(profile['avatar'])
         return jsonify({'player_token': session_token, 'profile': profile, 'telegram_id': user['id']})
     except Exception:
         app.logger.exception('Telegram login storage unavailable')
@@ -1427,6 +1644,8 @@ def telegram_invite_create():
     token = telegram_auth_token()
     if not token.startswith('tg:'):
         return jsonify({'error': 'telegram_auth_required'}), 401
+    if not rate_allowed(('invite-create', token), 20):
+        return jsonify({'error': 'rate_limited'}), 429
     invite_id = secrets.token_urlsafe(12)
     with db_connect() as conn:
         conn.execute('INSERT INTO telegram_invites(invite_id,owner_token,created) VALUES(?,?,?)',
@@ -1471,7 +1690,9 @@ def telegram_invite_settings(invite_id):
     view = _invite_view(invite, token)
     if view['role'] != 'player':
         return jsonify({'error': 'spectators_cannot_change_settings'}), 403
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'invalid_settings'}), 400
     control = str(data.get('control', ''))
     side = str(data.get('side', 'random'))
     if not parse_control(control) or side not in ('white', 'black', 'random'):
@@ -1504,7 +1725,7 @@ def telegram_invite_ready(invite_id):
                     **_invite_view(updated, token)})
 
 
-@socketio.on('start_private_invite')
+@secure_event('start_private_invite')
 def start_private_invite(data):
     token = SID_TOKENS.get(request.sid)
     invite_id = (data or {}).get('invite_id')
@@ -1549,12 +1770,12 @@ def start_private_invite(data):
         socketio.emit('private_game_started', {'invite_id': invite_id, 'game_id': game_id}, to='invite:' + invite_id)
 
 
-@socketio.on('join_private_invite')
+@secure_event('join_private_invite')
 def join_private_invite(data):
     token = SID_TOKENS.get(request.sid)
     invite_id = (data or {}).get('invite_id')
     invite = invite_row(invite_id)
-    if not token or not invite:
+    if not token or not token.startswith('tg:') or not invite:
         emit('action_error', {'action': 'join_private_invite', 'message': 'Invitation unavailable.'})
         return
     view = _invite_view(invite, token)
@@ -1578,6 +1799,8 @@ def join_private_invite(data):
 
 
 def create_telegram_invite_for_user(telegram_user_id, username='', first_name='', last_name=''):
+    if not rate_allowed(('invite-create', 'tg:' + str(telegram_user_id)), 20):
+        raise ValueError('invitation_rate_limit')
     invite_id = secrets.token_urlsafe(12)
     with db_connect() as conn:
         token, _ = _upsert_telegram_player(conn, telegram_user_id, first_name, '', last_name)

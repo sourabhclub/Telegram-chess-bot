@@ -14,6 +14,8 @@ Required env vars:
 """
 
 import asyncio
+import hmac
+from collections import OrderedDict
 import logging
 import os
 import re
@@ -24,13 +26,16 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from flask import jsonify, request
 from telegram import Update
 
-from server import app, socketio, create_telegram_invite_for_user
+from server import app, socketio, create_telegram_invite_for_user, rate_allowed
 from bot import BOT_TOKEN, MINI_APP_URL, build_application
 
 logging.basicConfig(
     level=os.environ.get("LOG_LEVEL", "INFO").upper(),
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
+# HTTP client INFO logs may include token-bearing Telegram API URLs.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 logger = logging.getLogger("chess_arena_telegram_webhook")
 logger.info("Private invitation backend API loaded: %s", callable(create_telegram_invite_for_user))
 
@@ -43,6 +48,12 @@ bot_application = None
 bot_ready = threading.Event()
 bot_start_error = None
 bot_start_seconds = None
+UPDATE_LOCK = threading.Lock()
+RECENT_UPDATES = OrderedDict()
+UPDATE_TTL = 3600
+UPDATE_MAX = 10000
+DIAGNOSTICS_TOKEN = os.environ.get('SECURITY_DIAGNOSTICS_TOKEN', '').strip()
+
 
 
 def _run_bot_loop() -> None:
@@ -93,57 +104,67 @@ async def _initialize_bot() -> None:
         bot_ready.set()
         logger.info("Telegram initialization completed in %.3f seconds", bot_start_seconds)
         logger.info("Telegram bot is READY; webhook registered at %s", PUBLIC_BASE_URL + WEBHOOK_PATH)
-    except Exception:
-        # Keep exception details in private server logs, never in HTTP responses.
+    except Exception as exc:
         bot_start_error = "initialization_failed"
-        logger.exception("Telegram bot initialization failed")
+        logger.error("Telegram bot initialization failed (%s)", type(exc).__name__)
 
 
 @app.post(WEBHOOK_PATH)
 def telegram_webhook():
+    supplied_secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+    if not WEBHOOK_SECRET or not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", supplied_secret) or not hmac.compare_digest(supplied_secret, WEBHOOK_SECRET):
+        return jsonify({"ok": False, "error": "unauthorized"}), 403
     if not bot_ready.is_set() or bot_application is None:
         return jsonify({"ok": False, "error": "bot_starting"}), 503
-
-    supplied_secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
-    if not supplied_secret or not __import__("hmac").compare_digest(supplied_secret, WEBHOOK_SECRET):
-        logger.warning("Rejected Telegram webhook request: invalid secret header")
-        return jsonify({"ok": False, "error": "unauthorized"}), 403
-
     payload = request.get_json(silent=True)
-    if not isinstance(payload, dict):
-        logger.warning("Rejected Telegram webhook request: invalid JSON")
+    if not isinstance(payload, dict) or type(payload.get('update_id')) is not int or not 0 <= payload['update_id'] < 2**63:
         return jsonify({"ok": False, "error": "invalid_json"}), 400
-
-    try:
-        update = Update.de_json(payload, bot_application.bot)
-        update_type = "inline_query" if update.inline_query else (
-            "chosen_inline_result" if update.chosen_inline_result else (
-                "message" if update.message else "other"
-            )
-        )
-        logger.info("Telegram update received: %s", update_type)
-        future = asyncio.run_coroutine_threadsafe(
-            bot_application.update_queue.put(update), bot_loop
-        )
-        future.result(timeout=3)
-    except FutureTimeout:
-        logger.warning("Timed out queueing Telegram update")
-        return jsonify({"ok": False, "error": "queue_timeout"}), 503
-    except Exception:
-        logger.exception("Failed to accept Telegram update")
-        return jsonify({"ok": False, "error": "update_error"}), 500
-
+    update_id = payload['update_id']
+    # Serialize queue acceptance; repeated Telegram deliveries do not create
+    # duplicate invitations or replies during the bounded in-process window.
+    with UPDATE_LOCK:
+        now = time.monotonic()
+        while RECENT_UPDATES and (next(iter(RECENT_UPDATES.values())) + UPDATE_TTL <= now):
+            RECENT_UPDATES.popitem(last=False)
+        if update_id in RECENT_UPDATES:
+            return jsonify({"ok": True})
+        if not rate_allowed(('telegram-webhook',), 1200):
+            return jsonify({"ok": False, "error": "rate_limited"}), 429, {'Retry-After': '60'}
+        if bot_application.update_queue.qsize() >= 1000:
+            return jsonify({"ok": False, "error": "queue_busy"}), 503
+        future = None
+        try:
+            update = Update.de_json(payload, bot_application.bot)
+            future = asyncio.run_coroutine_threadsafe(bot_application.update_queue.put(update), bot_loop)
+            future.result(timeout=3)
+        except FutureTimeout:
+            if future is not None:
+                future.cancel()
+            logger.warning("Timed out queueing Telegram update")
+            return jsonify({"ok": False, "error": "queue_timeout"}), 503
+        except Exception as exc:
+            logger.error("Could not accept Telegram update (%s)", type(exc).__name__)
+            return jsonify({"ok": False, "error": "update_error"}), 500
+        RECENT_UPDATES[update_id] = now
+        if len(RECENT_UPDATES) > UPDATE_MAX:
+            RECENT_UPDATES.popitem(last=False)
     return jsonify({"ok": True})
 
 
 @app.get("/telegram/status")
 def telegram_status():
-    return jsonify({"status": "ready" if bot_ready.is_set() else "starting", "startup_seconds": bot_start_seconds})
+    return jsonify({"status": "ready" if bot_ready.is_set() else "starting"})
 
 
 @app.get("/telegram/diagnostics")
 def telegram_diagnostics():
-    """Return safe Telegram bot/webhook diagnostics without exposing the token."""
+    """Optional private diagnostics; disabled unless a separate token is configured."""
+    if len(DIAGNOSTICS_TOKEN) < 32:
+        return jsonify({"error": "not_found"}), 404
+    auth = request.headers.get('Authorization', '')
+    supplied = auth[7:] if auth.startswith('Bearer ') else ''
+    if not supplied or not hmac.compare_digest(supplied.encode(), DIAGNOSTICS_TOKEN.encode()):
+        return jsonify({"error": "unauthorized"}), 403
     if not bot_ready.is_set() or bot_application is None:
         return jsonify({
             "status": "starting",
@@ -165,20 +186,18 @@ def telegram_diagnostics():
             "bot_username": bot_info.username,
             "supports_inline_queries": getattr(bot_info, "supports_inline_queries", None),
             "webhook_url_configured": bool(webhook_info.url),
-            "webhook_url": webhook_info.url,
             "pending_update_count": webhook_info.pending_update_count,
             "allowed_updates": webhook_info.allowed_updates,
             "last_error_date": webhook_info.last_error_date.isoformat()
                 if webhook_info.last_error_date else None,
             "last_error_message": "webhook_delivery_failed" if webhook_info.last_error_message else None,
             "max_connections": webhook_info.max_connections,
-            "ip_address": webhook_info.ip_address,
         })
     except FutureTimeout:
         logger.warning("Timed out collecting Telegram diagnostics")
         return jsonify({"status": "error", "error": "diagnostics_timeout"}), 504
-    except Exception:
-        logger.exception("Failed to collect Telegram diagnostics")
+    except Exception as exc:
+        logger.error("Failed to collect Telegram diagnostics (%s)", type(exc).__name__)
         return jsonify({"status": "error", "error": "diagnostics_failed"}), 500
 
 

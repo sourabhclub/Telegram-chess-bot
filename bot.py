@@ -36,6 +36,8 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
     level=os.environ.get("LOG_LEVEL", "INFO").upper(),
 )
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 logger = logging.getLogger("chess_arena_bot")
 
 
@@ -116,8 +118,8 @@ async def create_game(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
                      "The first save locks them. One opponent can play; others can watch and chat."),
             parse_mode="Markdown", reply_markup=keyboard,
         )
-    except Exception:
-        logger.exception("Could not create private invitation")
+    except Exception as exc:
+        logger.warning("Could not create private invitation (%s)", type(exc).__name__)
         await update.effective_message.reply_text("Could not create a private game right now. Please try again.")
 
 
@@ -137,8 +139,8 @@ async def invite_friends(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
             caption="♟ *Chess Arena — Private Game*\n\nShare this unique invitation with a friend. The first player to save settings locks the match settings.",
             parse_mode="Markdown", reply_markup=keyboard,
         )
-    except Exception:
-        logger.exception("Could not create invite link")
+    except Exception as exc:
+        logger.warning("Could not create invite link (%s)", type(exc).__name__)
         await update.effective_message.reply_text("Could not create an invitation right now. Please try again.")
 
 
@@ -175,8 +177,8 @@ async def inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             ]),
         )
         await update.inline_query.answer([result], cache_time=0, is_personal=True)
-    except Exception:
-        logger.exception("Could not create inline private invitation")
+    except Exception as exc:
+        logger.warning("Could not create inline private invitation (%s)", type(exc).__name__)
         await update.inline_query.answer([], cache_time=0, is_personal=True)
 
 
@@ -193,7 +195,7 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
-    logger.exception("Unhandled Telegram bot error", exc_info=context.error)
+    logger.error("Unhandled Telegram bot error (%s)", type(context.error).__name__)
 
 
 def build_application() -> Application:
