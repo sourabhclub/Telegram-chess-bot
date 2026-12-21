@@ -93,8 +93,9 @@ async def _initialize_bot() -> None:
         bot_ready.set()
         logger.info("Telegram initialization completed in %.3f seconds", bot_start_seconds)
         logger.info("Telegram bot is READY; webhook registered at %s", PUBLIC_BASE_URL + WEBHOOK_PATH)
-    except Exception as exc:
-        bot_start_error = f"{type(exc).__name__}: {exc}" or type(exc).__name__
+    except Exception:
+        # Keep exception details in private server logs, never in HTTP responses.
+        bot_start_error = "initialization_failed"
         logger.exception("Telegram bot initialization failed")
 
 
@@ -169,7 +170,7 @@ def telegram_diagnostics():
             "allowed_updates": webhook_info.allowed_updates,
             "last_error_date": webhook_info.last_error_date.isoformat()
                 if webhook_info.last_error_date else None,
-            "last_error_message": webhook_info.last_error_message,
+            "last_error_message": "webhook_delivery_failed" if webhook_info.last_error_message else None,
             "max_connections": webhook_info.max_connections,
             "ip_address": webhook_info.ip_address,
         })
