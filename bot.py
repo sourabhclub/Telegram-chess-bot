@@ -50,7 +50,8 @@ def main_menu() -> ReplyKeyboardMarkup:
             [KeyboardButton("📖 Help")],
         ],
         resize_keyboard=True,
-        is_persistent=True,
+        is_persistent=False,
+        one_time_keyboard=False,
         input_field_placeholder="Choose an option",
     )
 
