@@ -267,7 +267,7 @@ def secure_event(event):
                 return {'ok': False, 'message': 'Invalid request.'}
             identity = token or sid
             if (not rate_allowed(('socket-total', identity), 360) or
-                    not rate_allowed(('socket-event', identity, event), (min(EVENT_LIMITS.get(event, 120), 20) if event.startswith('v6_') else EVENT_LIMITS.get(event, 120))) or
+                    not rate_allowed(('socket-event', identity, event), (min(EVENT_LIMITS.get(event, 120), 20) if event.startswith(('v6_','v7_')) else EVENT_LIMITS.get(event, 120))) or
                     (event == 'register_player' and not rate_allowed(('register-ip', _peer()), 300))):
                 if event != 'game_chat':
                     emit('action_error', {'action': event, 'message': 'Too many requests. Try again shortly.'})
@@ -275,7 +275,7 @@ def secure_event(event):
             # Isolate expensive reads and registration from gameplay events.
             if event in ('register_player', 'get_history', 'get_history_game',
                          'get_public_games', 'get_current_games', 'get_profile',
-                         'watch_game', 'join_private_invite', 'v6_profile_stats', 'v6_social_get', 'v6_social_action', 'v6_friend_challenge', 'v6_share_game'):
+                         'watch_game', 'join_private_invite', 'v6_profile_stats', 'v6_social_get', 'v6_social_action', 'v6_friend_challenge', 'v6_share_game', 'v7_invite_create'):
                 if not SOCKET_READ_SLOTS.acquire(blocking=False):
                     abuse_notice('socket_read_capacity')
                     if event == 'register_player':
@@ -699,7 +699,7 @@ def save_active_game(game_id, game):
         'control': game['control'], 'rated': bool(game.get('rated', True)),
         'created_at': game.get('created_at', time.time()), 'result': game.get('result'),
         'draw_offer': game.get('draw_offer'), 'saved': bool(game.get('saved')),
-        'chat': game.get('chat', []), 'private_invite_id': game.get('private_invite_id')
+        'chat': game.get('chat', []), 'private_invite_id': game.get('private_invite_id'), 'v7_series': game.get('v7_series')
     }
     with db_connect() as conn:
         conn.execute('INSERT INTO active_games(game_id,state_json,updated) VALUES(?,?,?) '
@@ -727,6 +727,7 @@ def active_game_snapshot(game):
         'saved': bool(game.get('saved')),
         'chat': list(game.get('chat', [])),
         'private_invite_id': game.get('private_invite_id'),
+        'v7_series': json.loads(json.dumps(game.get('v7_series'))),
         'started': game.get('started') is not None,
     }
 
@@ -757,6 +758,7 @@ def persist_game_snapshot(game_id, snapshot, connection=None):
                 'draw_offer': snapshot['draw_offer'],
                 'saved': snapshot['saved'],
                 'chat': snapshot['chat'],
+                'v7_series': snapshot.get('v7_series'),
             }
             conn.execute(
                 'INSERT INTO private_game_state(game_id,invite_id,state_json,updated) VALUES(?,?,?,?) '
@@ -808,7 +810,7 @@ def restore_active_games():
                 'created_at': data.get('created_at', time.time()), 'control': data.get('control', '10+0'),
                 'chat': data.get('chat', []), 'draw_offer': data.get('draw_offer'),
                 'saved': bool(data.get('saved')), 'rated': bool(data.get('rated', True)),
-                'result': data.get('result'), 'private_invite_id': data.get('private_invite_id')
+                'result': data.get('result'), 'private_invite_id': data.get('private_invite_id'), 'v7_series': data.get('v7_series')
             }
             if game.get('private_invite_id'):
                 if chats.get(row['game_id']):
@@ -829,7 +831,7 @@ def private_game_save(game_id, game):
                'control': game['control'], 'rated': bool(game.get('rated', True)),
                'created_at': game.get('created_at', time.time()), 'result': game.get('result'),
                'started': bool(game.get('started') is not None), 'draw_offer': game.get('draw_offer'),
-               'saved': bool(game.get('saved')), 'chat': game.get('chat', [])}
+               'saved': bool(game.get('saved')), 'chat': game.get('chat', []), 'v7_series': game.get('v7_series')}
     with db_connect() as conn:
         conn.execute('INSERT INTO private_game_state(game_id,invite_id,state_json,updated) VALUES(?,?,?,?) '
                      'ON CONFLICT(game_id) DO UPDATE SET state_json=excluded.state_json,updated=excluded.updated',
@@ -857,7 +859,7 @@ def restore_private_games():
                     'created_at': data.get('created_at', time.time()), 'control': data.get('control', '10+0'),
                     'chat': data.get('chat', []), 'draw_offer': data.get('draw_offer'), 'saved': bool(data.get('saved')),
                     'rated': bool(data.get('rated', True)), 'result': data.get('result'),
-                    'private_invite_id': row['invite_id']}
+                    'private_invite_id': row['invite_id'], 'v7_series': data.get('v7_series')}
             if chats.get(row['game_id']): game['chat'] = chats[row['game_id']]
             GAMES[row['game_id']] = game
     except Exception as exc:
@@ -995,6 +997,8 @@ def game_payload(game_id, game, token=None):
         'white_avatar': white_player.get('avatar', ''),
         'black_avatar': black_player.get('avatar', ''),
     }
+    if game.get('v7_series'):
+        data['series'] = v7_series_view(game, {game['white_token']: white_player['username'], game['black_token']: black_player['username']})
     if game.get('private_invite_id'):
         data['private_invite_id'] = game['private_invite_id']
     if token:
@@ -1051,6 +1055,7 @@ def finish_game_fast(game_id, game, result):
     if game.get('saved') or game.get('_finish_queued'):
         return
     game['_finish_queued'] = True
+    v7_series_finish(game, result)
     game['result'] = result
     game['started'] = None
     game['draw_offer'] = None
@@ -1181,7 +1186,32 @@ def assigned_colors(a, b):
     return ('white', 'black') if secrets.randbelow(2) == 0 else ('black', 'white')
 
 
-def start_game(token_a, token_b, prefs_a, prefs_b, sid_a, sid_b, private_invite_id=None):
+def v7_new_series(a, b, length):
+    if type(length) is not int or length not in (3, 5, 7):
+        return None
+    return {'limit': length, 'players': [a,b], 'scores': [0.0,0.0], 'round': 1,
+            'counted': False, 'complete': False, 'next_started': False}
+
+def v7_series_finish(game, result):
+    series = game.get('v7_series')
+    if not series or series.get('counted') or result not in ('1-0','0-1','1/2-1/2'):
+        return
+    white_score = 1.0 if result == '1-0' else 0.0 if result == '0-1' else 0.5
+    i = series['players'].index(game['white_token'])
+    series['scores'][i] += white_score
+    series['scores'][1-i] += 1-white_score
+    series['counted'] = True
+    series['complete'] = max(series['scores']) > series['limit']/2 or series['round'] >= series['limit']
+
+def v7_series_view(game, names):
+    s = game.get('v7_series')
+    if not s:
+        return None
+    return {'limit': s['limit'], 'round': s['round'], 'complete': bool(s['complete']),
+            'scores': [{'name': names[t], 'score': s['scores'][i], 'color': 'white' if t == game['white_token'] else 'black'}
+                       for i,t in enumerate(s['players'])]}
+
+def start_game(token_a, token_b, prefs_a, prefs_b, sid_a, sid_b, private_invite_id=None, v7_series=None):
     game_id = secrets.token_urlsafe(8)
     white_token, black_token = (token_a, token_b) if assigned_colors(prefs_a, prefs_b) == ('white', 'black') else (token_b, token_a)
     parsed_control = parse_control(prefs_a['control'])
@@ -1195,6 +1225,8 @@ def start_game(token_a, token_b, prefs_a, prefs_b, sid_a, sid_b, private_invite_
         'draw_offer': None, 'saved': False, 'private_invite_id': private_invite_id,
         'rated': bool(prefs_a.get('rated', True)),
     }
+    if v7_series:
+        game['v7_series'] = v7_series
     if private_invite_id:
         # Publish the match only after the invitation and both snapshots commit.
         with db_connect() as conn:
@@ -1624,10 +1656,29 @@ def accept_rematch(data):
             REMATCH_REQUESTS.pop(old_game_id, None)
             emit('action_error', {'action': 'accept_rematch', 'message': 'Both players must be online.'})
             return
+        a,b = pending['requester'], pending['opponent']
+        if game_for_player(a)[0] or game_for_player(b)[0]:
+            REMATCH_REQUESTS.pop(old_game_id,None)
+            emit('action_error', {'action':'accept_rematch','message':'Finish the active match first.'})
+            return
         prefs_a = {'control': old.get('control', '10+0'), 'rated': bool(old.get('rated', True)), 'side': 'black'}
         prefs_b = {'control': old.get('control', '10+0'), 'rated': bool(old.get('rated', True)), 'side': 'white'}
+        series = old.get('v7_series')
+        next_series = None
+        if series and not series.get('complete'):
+            if not series.get('counted') or series.get('next_started'):
+                REMATCH_REQUESTS.pop(old_game_id,None)
+                emit('action_error', {'action':'accept_rematch','message':'The next series game is not available.'})
+                return
+            next_series = {**series, 'scores':list(series['scores']), 'players':list(series['players']),
+                           'round':series['round']+1, 'counted':False, 'next_started':False}
+            prefs_a['side'] = 'black' if a == old['white_token'] else 'white'
+            prefs_b['side'] = 'white' if prefs_a['side'] == 'black' else 'black'
+        WAITING.pop(a,None);WAITING.pop(b,None)
         REMATCH_REQUESTS.pop(old_game_id, None)
-        start_game(pending['requester'], pending['opponent'], prefs_a, prefs_b, sid_requester, sid_opponent)
+        start_game(a,b,prefs_a,prefs_b,sid_requester,sid_opponent,v7_series=next_series)
+        if next_series:
+            series['next_started'] = True
 
 
 @secure_event('get_profile')
@@ -1643,11 +1694,10 @@ def set_profile(data):
     if not token:
         return
     data = data or {}
-    username = ' '.join(str(data.get('username', '')).split())[:24]
     avatar = safe_avatar(data.get('avatar', ''))
-    if username:
+    if 'avatar' in data:
         with db_connect() as conn:
-            conn.execute('UPDATE players SET username=?, avatar=? WHERE token=?', (username, avatar, token))
+            conn.execute('UPDATE players SET avatar=? WHERE token=?', (avatar, token))
         with PLAYER_CACHE_LOCK:
             PLAYER_CACHE.pop(token, None)
     emit('profile_data', profile_data(token))
@@ -2013,7 +2063,7 @@ def v6_shared_replay(code):
     if not re.fullmatch(r'[A-Za-z0-9_-]{24}',code):
         return jsonify({'error':'Replay not found'}),404
     with db_connect() as conn:
-        row=conn.execute('''SELECT h.white_name,h.black_name,h.result,h.pgn,h.control,h.created,h.final_fen,h.rated
+        row=conn.execute('''SELECT h.white_name,h.black_name,h.result,h.pgn,h.control,h.created,h.final_fen,h.rated,h.white_rating,h.black_rating
           FROM arena_shared_replays s JOIN history h ON h.id=s.history_id WHERE s.share_code=?''',(code,)).fetchone()
     if not row:
         return jsonify({'error':'Replay not found'}),404
@@ -2099,6 +2149,15 @@ def _notify_invite_changed(invite_id, skip_sid=None):
     socketio.emit('private_invite_changed', {'invite_id': invite_id}, to='invite:' + invite_id, skip_sid=skip_sid)
 
 
+def v7_invite_expired(invite):
+    if not invite or invite.get('status') != 'waiting':
+        return False
+    try:
+        settings = json.loads(invite.get('settings_json') or '{}')
+        return bool(settings.get('v7_web') and time.time() - float(invite['created']) > 86400)
+    except (ValueError, TypeError, KeyError):
+        return False
+
 def _claim_invite_in_transaction(conn, invite, token):
     """Claim an empty seat atomically. Notify only after the transaction commits."""
     if token != invite['owner_token'] and not invite['opponent_token'] and invite['status'] == 'waiting':
@@ -2145,7 +2204,7 @@ def _challenge_response(invite_id, action, settings=None, socket_token=None, soc
     try:
         with db_connect() as conn:
             token = telegram_auth_token(conn) if socket_token is None else socket_token
-            if not token.startswith('tg:'):
+            if not token or (socket_token is None and not token.startswith('tg:')):
                 return jsonify({'error': 'telegram_auth_required'}), 401
             if not rate_allowed(('invite-read' if action == 'read' else 'invite-write', token),
                                 45 if action == 'read' else 20):
@@ -2170,12 +2229,14 @@ def _challenge_response(invite_id, action, settings=None, socket_token=None, soc
                     "RETURNING *, (SELECT username FROM players WHERE token=telegram_invites.settings_setter) AS setter_username",
                     (token, token, invite_id, token, token)).fetchone()
             if fast is not None:
+                if v7_invite_expired(dict(fast)):
+                    return jsonify({'error': 'invitation_not_found_or_expired'}), 404
                 changed = True
                 view = _invite_view(dict(fast), token, conn)
             else:
                 invite = invite_row(invite_id, conn)
-                if not invite:
-                    return jsonify({'error': 'invitation_not_found'}), 404
+                if not invite or v7_invite_expired(invite):
+                    return jsonify({'error': 'invitation_not_found_or_expired'}), 404
                 invite, changed = _claim_invite_in_transaction(conn, invite, token)
                 if action != 'read' and token not in (invite['owner_token'], invite.get('opponent_token')):
                     return jsonify({'error': 'spectators_cannot_change_settings' if action == 'settings' else 'spectators_cannot_ready'}), 403
@@ -2246,17 +2307,38 @@ def telegram_invite_ready(invite_id):
     return _challenge_response(invite_id, 'ready')
 
 
+@secure_event('v7_invite_create')
+def v7_invite_create(data):
+    token = SID_TOKENS.get(request.sid)
+    if not token or SESSIONS.get(token) != request.sid:
+        return {'ok':False,'message':'Connect before creating a challenge.'}
+    settings = _challenge_settings(data)
+    length = data.get('series',1)
+    if not settings or type(length) is not int or length not in (1,3,5,7):
+        return {'ok':False,'message':'Invalid challenge settings.'}
+    if not rate_allowed(('invite-create',token),20):
+        return {'ok':False,'message':'Too many invitations. Try again later.'}
+    with STATE_LOCK:
+        if game_for_player(token)[0]:
+            return {'ok':False,'message':'Finish your current match first.'}
+    settings.update(v7_web=True,series=length)
+    invite_id=secrets.token_urlsafe(12)
+    with db_connect() as conn:
+        conn.execute('INSERT INTO telegram_invites(invite_id,owner_token,created,settings_json,settings_setter) VALUES(?,?,?,?,?)',
+                     (invite_id,token,time.time(),json.dumps(settings),token))
+    return {'ok':True,'invite_id':invite_id}
+
 @secure_event('challenge_action')
 def challenge_action(data):
     # The same registered, signed Telegram session used by multiplayer. No
     # client-supplied identity; enforce expiry and shared invitation write budget.
     sid = request.sid
     token = SID_TOKENS.get(sid, '')
-    if (not token.startswith('tg:') or SID_EXPIRES.get(sid, 0) <= time.time()
+    if (not token or SID_EXPIRES.get(sid, 0) <= time.time()
             or SESSIONS.get(token) != sid):
         return {'status': 401, 'data': {'error': 'telegram_auth_required'}}
     action = data.get('action')
-    if action not in ('settings', 'ready'):
+    if action not in ('read', 'settings', 'ready'):
         return {'status': 400, 'data': {'error': 'invalid_action'}}
     settings = _challenge_settings(data) if action == 'settings' else None
     if action == 'settings' and settings is None:
@@ -2278,7 +2360,7 @@ def start_private_invite(data):
     invite_id = (data or {}).get('invite_id')
     with STATE_LOCK:
         invite = invite_row(invite_id)
-        if not token or not invite or token not in (invite['owner_token'], invite.get('opponent_token')):
+        if not token or not invite or v7_invite_expired(invite) or token not in (invite['owner_token'], invite.get('opponent_token')):
             emit('action_error', {'action': 'start_private_invite', 'message': 'You are not a player in this invitation.'})
             return
         if invite.get('game_id'):
@@ -2307,8 +2389,10 @@ def start_private_invite(data):
         owner_prefs = {'control': settings['control'], 'rated': settings['rated'], 'side': owner_side}
         opponent_prefs = {'control': settings['control'], 'rated': settings['rated'], 'side': opponent_side}
         try:
+            WAITING.pop(invite['owner_token'],None);WAITING.pop(invite['opponent_token'],None)
+            series=v7_new_series(invite['owner_token'], invite['opponent_token'], settings.get('series')) if settings.get('v7_web') else None
             game_id = start_game(invite['owner_token'], invite['opponent_token'], owner_prefs, opponent_prefs,
-                                 owner_sid, opponent_sid, private_invite_id=invite_id)
+                                 owner_sid, opponent_sid, private_invite_id=invite_id, v7_series=series)
         except Exception:
             app.logger.warning('Challenge start temporarily unavailable')
             emit('action_error', {'action': 'start_private_invite', 'message': 'Could not start match yet. Retrying when connected.'})
@@ -2320,13 +2404,13 @@ def start_private_invite(data):
 def join_private_invite(data):
     token = SID_TOKENS.get(request.sid)
     invite_id = (data or {}).get('invite_id')
-    if not token or not token.startswith('tg:'):
+    if not token or SESSIONS.get(token) != request.sid:
         emit('action_error', {'action': 'join_private_invite', 'message': 'Invitation unavailable.'})
         return
     try:
         with db_connect() as conn:
             invite = invite_row(invite_id, conn)
-            if not invite:
+            if not invite or v7_invite_expired(invite):
                 emit('action_error', {'action': 'join_private_invite', 'message': 'Invitation unavailable.'})
                 return
             invite, changed = _claim_invite_in_transaction(conn, invite, token)

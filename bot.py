@@ -11,9 +11,7 @@ from urllib.parse import quote
 from telegram import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
-    InlineQueryResultArticle,
-    InputTextMessageContent,
-    LinkPreviewOptions,
+    InlineQueryResultMpeg4Gif,
     KeyboardButton,
     ReplyKeyboardMarkup,
     Update,
@@ -162,25 +160,20 @@ async def inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         user = update.inline_query.from_user
         invite_id = await asyncio.to_thread(create_telegram_invite_for_user, user.id, user.username or "", user.first_name or "", user.last_name or "")
         deep_link = f"https://t.me/{BOT_USERNAME}?startapp=invite_{invite_id}"
-        share_url = "https://t.me/share/url?url=" + quote(deep_link, safe="") + "&text=" + quote("Join my Chess Arena challenge! ♟", safe="")
-        preview_url = "https://sourabhclub.github.io/Telegram-chess-bot/chess_preview.png"
-        result = InlineQueryResultArticle(
+        asset_base = "https://sourabhclub.github.io/Telegram-chess-bot/"
+        result = InlineQueryResultMpeg4Gif(
             id=invite_id,
+            mpeg4_url=asset_base + "chess_challenge.mp4",
+            thumbnail_url=asset_base + "chess_challenge_thumb.jpg",
+            thumbnail_mime_type="image/jpeg",
+            mpeg4_width=640,
+            mpeg4_height=640,
+            mpeg4_duration=5,
             title="♟ Chess Challenge",
-            description="Tap to send an invitation · Play or spectate",
-            thumbnail_url=preview_url,
-            input_message_content=InputTextMessageContent(
-                message_text=("♟ *Chess Arena — Chess Challenge*\n\n"
-                              "Challenge a player in a real-time match.\n"
-                              "Choose the settings, confirm readiness and play.\n"
-                              "Spectators are welcome.\n\n"
-                              f"[Chess Arena preview]({preview_url})"),
-                parse_mode="Markdown",
-                link_preview_options=LinkPreviewOptions(is_disabled=False, url=preview_url, prefer_large_media=True, show_above_text=True),
-            ),
+            caption="♟ *Chess Arena — Chess Challenge*\nChallenge a player in a real-time match.",
+            parse_mode="Markdown",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("▶ Join Match", url=deep_link)],
-                [InlineKeyboardButton("↗ Invite Player", url=share_url)],
             ]),
         )
         await update.inline_query.answer([result], cache_time=0, is_personal=True)
