@@ -11,7 +11,10 @@ from urllib.parse import quote
 from telegram import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
-    InlineQueryResultMpeg4Gif,
+    InlineQueryResultArticle,
+    InputTextMessageContent,
+    InputMediaAnimation,
+    LinkPreviewOptions,
     KeyboardButton,
     ReplyKeyboardMarkup,
     Update,
@@ -22,6 +25,7 @@ from telegram.ext import (
     CommandHandler,
     ContextTypes,
     InlineQueryHandler,
+    ChosenInlineResultHandler,
     MessageHandler,
     filters,
 )
@@ -74,7 +78,7 @@ HELP_TEXT = (
     "• *Create New Game* — Create a Chess Challenge.\n"
     "• *Invite Friends* — Share a match invitation.\n"
     "• *Game Analysis* — Review completed games or import PGN inside the app.\n\n"
-    f"In a group, type @{BOT_USERNAME} and select the Chess Challenge result."
+    f"In a group, type @{BOT_USERNAME} and tap Chess Challenge. For groups that allow GIFs, type @{BOT_USERNAME} animated. Type classic for a text invitation."
 )
 
 
@@ -153,33 +157,64 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     )
 
 
+INVITE_ASSETS = "https://sourabhclub.github.io/Telegram-chess-bot/"
+INVITE_CAPTION = "♟ *Chess Arena — Chess Challenge*\nChallenge a player in a real-time match."
+
+
+def inline_invite_keyboard(invite_id):
+    deep_link = f"https://t.me/{BOT_USERNAME}?startapp=invite_{invite_id}"
+    return InlineKeyboardMarkup([[InlineKeyboardButton("▶ Join Match", url=deep_link)]])
+
+
 async def inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Create a distinct invitation for each inline card request."""
+    """A list-style result sends immediately, without opening a media picker."""
+    query = update.inline_query
     try:
         from server import create_telegram_invite_for_user
-        user = update.inline_query.from_user
+        user = query.from_user
+        typed = (query.query or "").strip().lower()
+        # In group contexts, animation is explicit opt-in for chats allowing GIFs.
+        animated = typed == "animated" or (typed != "classic" and query.chat_type in ("private", "sender"))
         invite_id = await asyncio.to_thread(create_telegram_invite_for_user, user.id, user.username or "", user.first_name or "", user.last_name or "")
-        deep_link = f"https://t.me/{BOT_USERNAME}?startapp=invite_{invite_id}"
-        asset_base = "https://sourabhclub.github.io/Telegram-chess-bot/"
-        result = InlineQueryResultMpeg4Gif(
-            id=invite_id,
-            mpeg4_url=asset_base + "chess_challenge.mp4",
-            thumbnail_url=asset_base + "chess_challenge_thumb.jpg",
-            thumbnail_mime_type="image/jpeg",
-            mpeg4_width=640,
-            mpeg4_height=640,
-            mpeg4_duration=5,
+        result = InlineQueryResultArticle(
+            id=("A" if animated else "C") + invite_id,
             title="♟ Chess Challenge",
-            caption="♟ *Chess Arena — Chess Challenge*\nChallenge a player in a real-time match.",
-            parse_mode="Markdown",
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("▶ Join Match", url=deep_link)],
-            ]),
+            description="Animated invitation · chats allowing GIFs" if animated else "Tap to send · ready to play",
+            thumbnail_url=INVITE_ASSETS + "chess_challenge_thumb.jpg",
+            input_message_content=InputTextMessageContent(
+                INVITE_CAPTION, parse_mode="Markdown",
+                link_preview_options=LinkPreviewOptions(is_disabled=True),
+            ),
+            reply_markup=inline_invite_keyboard(invite_id),
         )
-        await update.inline_query.answer([result], cache_time=0, is_personal=True)
+        await query.answer([result], cache_time=0, is_personal=True)
     except Exception as exc:
         logger.warning("Could not create inline private invitation (%s)", type(exc).__name__)
-        await update.inline_query.answer([], cache_time=0, is_personal=True)
+        await query.answer([], cache_time=0, is_personal=True)
+
+
+async def chosen_inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Upgrade a selected animated invitation once; never retry rejected media."""
+    import re
+    chosen = update.chosen_inline_result
+    if not chosen or not chosen.inline_message_id or not re.fullmatch(r"A[A-Za-z0-9_-]{16}", chosen.result_id):
+        return
+    invite_id = chosen.result_id[1:]
+    try:
+        from server import invite_row, v7_invite_expired
+        row = await asyncio.to_thread(invite_row, invite_id)
+        if not row or row["owner_token"] != "tg:" + str(chosen.from_user.id) or row["status"] != "waiting" or v7_invite_expired(row):
+            return
+        await context.bot.edit_message_media(
+            inline_message_id=chosen.inline_message_id,
+            media=InputMediaAnimation(media=INVITE_ASSETS + "chess_challenge.mp4",
+                                      caption=INVITE_CAPTION, parse_mode="Markdown"),
+            reply_markup=inline_invite_keyboard(invite_id),
+        )
+    except Exception as exc:
+        # No retries or alternatives to evade chat restrictions. The original
+        # playable text invitation remains usable even when animation is rejected.
+        logger.info("Animated invitation left as text (%s)", type(exc).__name__)
 
 
 async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -206,6 +241,7 @@ def build_application() -> Application:
     application.add_handler(CommandHandler("challenge", create_game))
     application.add_handler(CommandHandler("invite", invite_friends))
     application.add_handler(InlineQueryHandler(inline_game_card))
+    application.add_handler(ChosenInlineResultHandler(chosen_inline_game_card))
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, menu_text))
     application.add_error_handler(error_handler)
     return application

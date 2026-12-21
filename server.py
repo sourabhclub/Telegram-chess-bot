@@ -16,8 +16,8 @@ from io import StringIO
 
 import chess
 import chess.pgn
-from flask import Flask, jsonify, request
-from flask_socketio import SocketIO, emit, join_room
+from flask import Flask, Response, jsonify, request
+from flask_socketio import SocketIO, emit, join_room, leave_room
 
 app = Flask(__name__)
 app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', secrets.token_hex(32))
@@ -209,6 +209,39 @@ GAMES = {}         # game_id -> in-memory active/finished game
 SESSIONS = {}      # token -> current Socket.IO SID
 SID_TOKENS = {}    # SID -> token
 SID_EXPIRES = {}   # signed Telegram session expiry; guest credentials are separate
+V71_OWNER_ID = os.environ.get('CHESS_OWNER_TELEGRAM_ID', '').strip()
+V71_VIEWERS = {}  # connected sid -> watched game id
+V71_VIEW_COUNTS = {}
+V71_BOT_PLAYERS = set()  # connected sid only; no bot game storage
+V71_VIEW_LOCK = threading.RLock()
+
+def v71_is_owner(token):
+    return bool(re.fullmatch(r'[1-9][0-9]{0,19}', V71_OWNER_ID) and token == 'tg:' + V71_OWNER_ID)
+
+def v71_spectator_count(game_id):
+    with V71_VIEW_LOCK:
+        return V71_VIEW_COUNTS.get(game_id,0)
+
+def v71_set_spectator(sid, game_id=None):
+    with V71_VIEW_LOCK:
+        old = V71_VIEWERS.get(sid)
+        if old == game_id:
+            return
+        if old:
+            V71_VIEWERS.pop(sid,None)
+            count=V71_VIEW_COUNTS.get(old,1)-1
+            if count>0: V71_VIEW_COUNTS[old]=count
+            else: V71_VIEW_COUNTS.pop(old,None)
+        if game_id:
+            V71_VIEWERS[sid]=game_id
+            V71_VIEW_COUNTS[game_id]=V71_VIEW_COUNTS.get(game_id,0)+1
+        affected={g for g in (old,game_id) if g}
+    if old and old != game_id:
+        try: leave_room(old,sid=sid,namespace='/')
+        except Exception: pass
+    for gid in affected:
+        socketio.emit('v71_spectator_count', {'game_id': gid, 'count': v71_spectator_count(gid)}, to=gid)
+
 GUEST_TOKEN_RE = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}')
 SESSION_TOKEN_RE = re.compile(r'(?:ts:)?[A-Za-z0-9_-]{43}')
 EVENT_LIMITS = {'register_player': 12, 'game_chat': 24, 'set_profile': 8,
@@ -267,7 +300,7 @@ def secure_event(event):
                 return {'ok': False, 'message': 'Invalid request.'}
             identity = token or sid
             if (not rate_allowed(('socket-total', identity), 360) or
-                    not rate_allowed(('socket-event', identity, event), (min(EVENT_LIMITS.get(event, 120), 20) if event.startswith(('v6_','v7_')) else EVENT_LIMITS.get(event, 120))) or
+                    not rate_allowed(('socket-event', identity, event), (min(EVENT_LIMITS.get(event, 120), 20) if event.startswith(('v6_','v7_','v71_')) else EVENT_LIMITS.get(event, 120))) or
                     (event == 'register_player' and not rate_allowed(('register-ip', _peer()), 300))):
                 if event != 'game_chat':
                     emit('action_error', {'action': event, 'message': 'Too many requests. Try again shortly.'})
@@ -275,7 +308,7 @@ def secure_event(event):
             # Isolate expensive reads and registration from gameplay events.
             if event in ('register_player', 'get_history', 'get_history_game',
                          'get_public_games', 'get_current_games', 'get_profile',
-                         'watch_game', 'join_private_invite', 'v6_profile_stats', 'v6_social_get', 'v6_social_action', 'v6_friend_challenge', 'v6_share_game', 'v7_invite_create'):
+                         'watch_game', 'join_private_invite', 'v6_profile_stats', 'v6_social_get', 'v6_social_action', 'v6_friend_challenge', 'v6_share_game', 'v7_invite_create', 'v71_profile', 'v71_owner_dashboard', 'v71_analysis_used', 'v71_card_link'):
                 if not SOCKET_READ_SLOTS.acquire(blocking=False):
                     abuse_notice('socket_read_capacity')
                     if event == 'register_player':
@@ -466,6 +499,8 @@ def v6_schema(conn, existing=None):
           player_a TEXT NOT NULL, player_b TEXT NOT NULL, requested_by TEXT NOT NULL,
           accepted INTEGER NOT NULL DEFAULT 0, created DOUBLE PRECISION NOT NULL,
           PRIMARY KEY(player_a,player_b))''',
+        'arena_analysis_users': '''CREATE TABLE IF NOT EXISTS arena_analysis_users (
+          player_token TEXT PRIMARY KEY)''',
         'arena_shared_replays': '''CREATE TABLE IF NOT EXISTS arena_shared_replays (
           share_code TEXT PRIMARY KEY, history_id BIGINT NOT NULL, owner_token TEXT NOT NULL,
           created DOUBLE PRECISION NOT NULL, UNIQUE(history_id,owner_token))'''
@@ -916,6 +951,7 @@ def profile_data(token):
     p = get_player(token)
     result = {key: p[key] for key in ('username', 'rating', 'avatar', 'games', 'wins', 'losses', 'draws')}
     result['avatar'] = safe_avatar(result['avatar'])
+    result['founder'] = v71_is_owner(token)
     return result
 
 
@@ -994,6 +1030,9 @@ def game_payload(game_id, game, token=None):
         'last_move': board.peek().uci() if board.move_stack else None,
         'white_name': white_player['username'],
         'black_name': black_player['username'],
+        'white_founder': v71_is_owner(game['white_token']),
+        'black_founder': v71_is_owner(game['black_token']),
+        'spectator_count': v71_spectator_count(game_id),
         'white_avatar': white_player.get('avatar', ''),
         'black_avatar': black_player.get('avatar', ''),
     }
@@ -1240,6 +1279,8 @@ def start_game(token_a, token_b, prefs_a, prefs_b, sid_a, sid_b, private_invite_
     else:
         GAMES[game_id] = game
         save_active_game(game_id, game)
+    v71_set_spectator(sid_a)
+    v71_set_spectator(sid_b)
     join_room(game_id, sid=sid_a)
     join_room(game_id, sid=sid_b)
     socketio.emit('match_found', game_payload(game_id, game, token_a), to=sid_a)
@@ -1316,6 +1357,8 @@ def public_games_list():
             'control': game['control'], 'rated': bool(game.get('rated', True)),
             'turn': 'White' if game['board'].turn else 'Black',
             'moves': len(game['board'].move_stack),
+            'spectator_count': v71_spectator_count(game_id),
+            'white_founder': v71_is_owner(game['white_token']), 'black_founder': v71_is_owner(game['black_token']),
         })
     return items
 
@@ -1367,16 +1410,43 @@ def register_player(data):
         SESSIONS[token] = sid
         SID_TOKENS[sid] = token
         SID_EXPIRES[sid] = expires
-        emit('session_ready', {'profile': player_profile, 'challenge_action_v1': True})
+        player_profile['founder'] = v71_is_owner(token)
+        emit('session_ready', {'profile': player_profile, 'challenge_action_v1': True, 'v71': True})
         requested_game_id = (data or {}).get('resume_game_id', '')
         game_id, game = game_for_player(token)
         if game_id:
             join_room(game_id, sid=sid)
             emit('resume_game', game_payload(game_id, game, token))
             emit('chat_history', list(game['chat']))
+        elif requested_game_id and requested_game_id in GAMES and token in (GAMES[requested_game_id]['white_token'], GAMES[requested_game_id]['black_token']):
+            finished = GAMES[requested_game_id]
+            emit('resume_game', game_payload(requested_game_id, finished, token))
+            emit('chat_history', list(finished.get('chat', [])))
         elif token in WAITING:
             emit('waiting', {'message': 'Waiting for an opponent'})
             try_match(token)
+            return
+        elif not requested_game_id:
+            return
+        elif requested_game_id in GAMES:
+            emit('v71_resume_missing',{'game_id':requested_game_id})
+            return
+        # Resume active/queued/in-memory games entirely under the state lock.
+        if game_id or token in WAITING or requested_game_id in GAMES:
+            return
+    # Finished history reads should not hold up other players' moves.
+    try:
+        restored=v71_finished_resume(token,requested_game_id)
+        with STATE_LOCK:
+            if SID_TOKENS.get(sid)!=token or game_for_player(token)[0]:
+                return
+            if restored:
+                emit('resume_game',restored)
+            else:
+                emit('v71_resume_missing',{'game_id':requested_game_id})
+    except Exception:
+        emit('v71_resume_error',{'game_id':requested_game_id})
+
 
 
 @secure_event('find_match')
@@ -1715,6 +1785,7 @@ def get_history():
     result=[]
     for row in rows:
         item=dict(row);w=item.pop('white_token');b=item.pop('black_token')
+        item['white_founder']=v71_is_owner(w); item['black_founder']=v71_is_owner(b)
         item['my_color']='w' if w==token else 'b'
         opponent=b if w==token else w
         item['opponent_key']=hmac.new(V6_SOCIAL_KEY,opponent.encode(),hashlib.sha256).hexdigest()[:24] if isinstance(opponent,str) and opponent else None
@@ -1748,9 +1819,16 @@ def watch_game(data):
             emit('action_error', {'action': 'watch_game', 'message': 'This game is no longer available.'})
             return
         join_room(game_id, sid=sid)
-        payload = game_payload(game_id, game)
-        payload['spectator'] = True
-        emit('watch_game_data', payload)
+        token=SID_TOKENS.get(sid)
+        if token in (game['white_token'],game['black_token']):
+            v71_set_spectator(sid)
+            emit('resume_game',game_payload(game_id,game,token))
+            emit('chat_history',list(game.get('chat',[])))
+            return
+        v71_set_spectator(sid,game_id)
+        payload=game_payload(game_id,game)
+        payload['spectator']=True
+        emit('watch_game_data',payload)
 
 
 @secure_event('create_lobby_game')
@@ -1891,6 +1969,7 @@ def get_history_game(data):
         except Exception:
             pass
         # Player tokens are credentials, not public history fields.
+        item['white_founder']=v71_is_owner(item.get('white_token')); item['black_founder']=v71_is_owner(item.get('black_token'))
         item['my_color']='w' if item.get('white_token')==token else 'b'
         item.pop('white_token', None)
         item.pop('black_token', None)
@@ -1913,6 +1992,9 @@ def get_pgn(data):
 @socketio.on('disconnect')
 def disconnect(reason=None):
     sid = request.sid
+    v71_set_spectator(sid)
+    with V71_VIEW_LOCK:
+        V71_BOT_PLAYERS.discard(sid)
     with SOCKET_CONNECTION_LOCK:
         SOCKET_CONNECTIONS.pop(sid, None)
     with STATE_LOCK:
@@ -2063,13 +2145,164 @@ def v6_shared_replay(code):
     if not re.fullmatch(r'[A-Za-z0-9_-]{24}',code):
         return jsonify({'error':'Replay not found'}),404
     with db_connect() as conn:
-        row=conn.execute('''SELECT h.white_name,h.black_name,h.result,h.pgn,h.control,h.created,h.final_fen,h.rated,h.white_rating,h.black_rating
+        row=conn.execute('''SELECT h.white_name,h.black_name,h.result,h.pgn,h.control,h.created,h.final_fen,h.rated,h.white_rating,h.black_rating,h.white_token,h.black_token
           FROM arena_shared_replays s JOIN history h ON h.id=s.history_id WHERE s.share_code=?''',(code,)).fetchone()
     if not row:
         return jsonify({'error':'Replay not found'}),404
     item=dict(row);item['shared']=True
+    item['white_founder']=v71_is_owner(item.pop('white_token',None));item['black_founder']=v71_is_owner(item.pop('black_token',None))
     return jsonify(item)
 
+
+
+def v71_finished_resume(token, game_id):
+    with db_connect() as conn:
+        row = conn.execute('SELECT * FROM history WHERE game_id=? AND (white_token=? OR black_token=?) LIMIT 1',
+                           (game_id,token,token)).fetchone()
+    if not row:
+        return None
+    g=dict(row)
+    parsed=chess.pgn.read_game(StringIO(g.get('pgn') or ''))
+    b=parsed.board() if parsed else chess.Board()
+    moves=[]; last=None
+    if parsed:
+        for m in parsed.mainline_moves():
+            moves.append(b.san(m));last=m.uci();b.push(m)
+    return {'game_id':game_id,'fen':g.get('final_fen') or b.fen(),'turn':'white' if b.turn else 'black',
+            'moves':moves,'last_move':last,'game_over':True,'result':g['result'],'clock_running':False,
+            'control':g['control'],'rated':bool(g['rated']),'cancel_allowed':False,
+            'white_name':g['white_name'],'black_name':g['black_name'],'white_rating':g['white_rating'],'black_rating':g['black_rating'],
+            'white_founder':v71_is_owner(g['white_token']),'black_founder':v71_is_owner(g['black_token']),
+            'color':'white' if g['white_token']==token else 'black'}
+
+def v71_profile_payload(token):
+    info=profile_data(token)
+    with db_connect() as conn:
+        categories=conn.execute('SELECT category,rating,games,wins,losses,draws FROM arena_category_ratings WHERE player_token=?',(token,)).fetchall()
+        rows=conn.execute("""SELECT id, created, rated, result, control, CASE WHEN white_token=? THEN 'w' ELSE 'b' END AS color,
+                    CASE WHEN white_token=? THEN white_rating ELSE black_rating END AS rating
+                    FROM history WHERE white_token=? OR black_token=? ORDER BY id DESC LIMIT 100""",
+                    (token,token,token,token)).fetchall()
+        best=conn.execute("""SELECT MAX(CASE WHEN white_token=? THEN white_rating ELSE black_rating END) AS best
+                    FROM history WHERE rated=1 AND (white_token=? OR black_token=?)""",(token,token,token)).fetchone()
+    points=[{'rating':int(r['rating']),'created':r['created']} for r in reversed(rows) if r['rated'] and r['rating'] is not None]
+    recent=[]
+    for r in rows[:8]:
+        outcome='Draw' if r['result']=='1/2-1/2' else 'Win' if (r['color']=='w' and r['result']=='1-0') or (r['color']=='b' and r['result']=='0-1') else 'Loss'
+        recent.append({'outcome':outcome,'category':v6_category(r['control'])})
+    best_rating=max(int(info['rating']), int(best['best']) if best and best['best'] is not None else int(info['rating']))
+    return {'ok':True,'profile':info,'ratings':[dict(r) for r in categories],'progression':points,
+            'best':best_rating,'recent':recent,'milestones':[x for x in (1400,1600,1800,2000,2200,2400) if best_rating>=x]}
+
+@secure_event('v71_profile')
+def v71_profile(data):
+    token=SID_TOKENS.get(request.sid)
+    if not token:
+        return {'ok':False,'message':'Reconnect first.'}
+    if data.get('self') is True:
+        return v71_profile_payload(token)
+    with STATE_LOCK:
+        gid=data.get('game_id')
+        g=GAMES.get(gid)
+        color=data.get('color')
+        if not g or color not in ('white','black') or (token not in (g['white_token'],g['black_token']) and V71_VIEWERS.get(request.sid)!=gid):
+            return {'ok':False,'message':'Player profile unavailable for this match.'}
+        target=g[color+'_token']
+    return v71_profile_payload(target)
+
+@secure_event('v71_leave_watch')
+def v71_leave_watch():
+    v71_set_spectator(request.sid)
+
+@secure_event('v71_bot_activity')
+def v71_bot_activity(data):
+    with V71_VIEW_LOCK:
+        if data.get('playing') is True:
+            V71_BOT_PLAYERS.add(request.sid)
+        else:
+            V71_BOT_PLAYERS.discard(request.sid)
+    return {'ok':True}
+
+@secure_event('v71_analysis_used')
+def v71_analysis_used():
+    token=SID_TOKENS.get(request.sid)
+    if not token:
+        return {'ok':False}
+    with db_connect() as conn:
+        conn.execute('INSERT INTO arena_analysis_users(player_token) VALUES(?) ON CONFLICT(player_token) DO NOTHING',(token,))
+    return {'ok':True}
+
+@secure_event('v71_owner_dashboard')
+def v71_owner_dashboard(data):
+    if not v71_is_owner(SID_TOKENS.get(request.sid)):
+        return {'ok':False,'message':'Founder access required.'}
+    offset=data.get('offset',0)
+    if type(offset) is not int or not 0<=offset<=100000:
+        return {'ok':False,'message':'Invalid page.'}
+    with STATE_LOCK:
+        active=sum(not g.get('result') and not g['board'].is_game_over() for g in GAMES.values())
+        online=len(SESSIONS)
+    with V71_VIEW_LOCK:
+        viewers=len(V71_VIEWERS); bots=len(V71_BOT_PLAYERS)
+    started=time.monotonic()
+    with db_connect() as conn:
+        users=int(conn.execute('SELECT COUNT(*) AS n FROM players').fetchone()['n'])
+        completed=int(conn.execute('SELECT COUNT(*) AS n FROM history').fetchone()['n'])
+        names=conn.execute('SELECT p.username FROM arena_analysis_users a JOIN players p ON p.token=a.player_token ORDER BY p.username,a.player_token LIMIT 51 OFFSET ?',(offset,)).fetchall()
+    return {'ok':True,'online':online,'active_matches':active,'spectators':viewers,'bot_sessions':bots,
+            'players':users,'completed_games':completed,'database':'PostgreSQL' if USE_POSTGRES else 'SQLite',
+            'status':'OK','database_query_ms':round((time.monotonic()-started)*1000),
+            'analysis_users':[r['username'] for r in names[:50]],'more':len(names)>50,'offset':offset}
+
+
+V71_CARD_LOCK=threading.Lock()
+V71_CARDS={}
+V71_CARD_LIMIT=32
+V71_CARD_BYTES=250*1024
+
+def v71_card_sweep(now):
+    for k in list(V71_CARDS):
+        if V71_CARDS[k]['expires']<=now:
+            V71_CARDS.pop(k,None)
+
+@secure_event('v71_card_link')
+def v71_card_link():
+    token=SID_TOKENS.get(request.sid)
+    if not token or not rate_allowed(('result-card',token),4,60):
+        return {'ok':False,'message':'Try again in a minute.'}
+    with V71_CARD_LOCK:
+        now=time.monotonic();v71_card_sweep(now)
+        if len(V71_CARDS)>=V71_CARD_LIMIT:
+            return {'ok':False,'message':'Sharing is temporarily busy. Use local download.'}
+        code=secrets.token_urlsafe(24)
+        V71_CARDS[code]={'expires':now+120,'png':None}
+    return {'ok':True,'code':code}
+
+@app.post('/telegram/result-card/<code>')
+def v71_card_upload(code):
+    if not re.fullmatch(r'[A-Za-z0-9_-]{32}',code):
+        return jsonify({'error':'invalid_link'}),404
+    if request.content_length is None or not 24<=request.content_length<=V71_CARD_BYTES or request.mimetype!='image/png':
+        return jsonify({'error':'invalid_image'}),400
+    payload=request.get_data(cache=False)
+    if len(payload)>V71_CARD_BYTES or payload[:8]!=b'\x89PNG\r\n\x1a\n' or payload[12:16]!=b'IHDR' or int.from_bytes(payload[16:20],'big')!=900 or int.from_bytes(payload[20:24],'big')!=560:
+        return jsonify({'error':'invalid_image'}),400
+    with V71_CARD_LOCK:
+        now=time.monotonic();v71_card_sweep(now)
+        entry=V71_CARDS.get(code)
+        if entry is None or entry['png'] is not None:
+            return jsonify({'error':'link_expired'}),404
+        entry['png']=payload;entry['expires']=now+600
+    return jsonify({'ok':True})
+
+@app.get('/telegram/result-card/<code>')
+def v71_card_download(code):
+    if not re.fullmatch(r'[A-Za-z0-9_-]{32}',code):return jsonify({'error':'not_found'}),404
+    with V71_CARD_LOCK:
+        v71_card_sweep(time.monotonic())
+        data=V71_CARDS.get(code,{}).get('png')
+    if data is None:return jsonify({'error':'not_found'}),404
+    return Response(data,mimetype='image/png',headers={'Content-Disposition':'attachment; filename="Chess_Arena_Result.png"','Cache-Control':'no-store'})
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', '5000'))
@@ -2153,8 +2386,7 @@ def v7_invite_expired(invite):
     if not invite or invite.get('status') != 'waiting':
         return False
     try:
-        settings = json.loads(invite.get('settings_json') or '{}')
-        return bool(settings.get('v7_web') and time.time() - float(invite['created']) > 86400)
+        return time.time() - float(invite['created']) > 86400
     except (ValueError, TypeError, KeyError):
         return False
 
@@ -2216,18 +2448,18 @@ def _challenge_response(invite_id, action, settings=None, socket_token=None, soc
             if action == 'settings':
                 fast = conn.execute(
                     "UPDATE telegram_invites SET settings_json=?,settings_setter=? WHERE invite_id=? "
-                    "AND (owner_token=? OR opponent_token=?) AND settings_json IS NULL AND status='waiting' "
+                    "AND (owner_token=? OR opponent_token=?) AND settings_json IS NULL AND status='waiting' AND created>=? "
                     "RETURNING *, (SELECT username FROM players WHERE token=?) AS setter_username",
-                    (json.dumps(settings), token, invite_id, token, token, token)).fetchone()
+                    (json.dumps(settings), token, invite_id, token, token, time.time()-86400, token)).fetchone()
             elif action == 'ready':
                 fast = conn.execute(
                     "UPDATE telegram_invites SET "
                     "owner_ready=CASE WHEN owner_token=? THEN 1 ELSE owner_ready END, "
                     "opponent_ready=CASE WHEN opponent_token=? THEN 1 ELSE opponent_ready END "
-                    "WHERE invite_id=? AND status='waiting' AND settings_json IS NOT NULL "
+                    "WHERE invite_id=? AND status='waiting' AND settings_json IS NOT NULL AND created>=? "
                     "AND ((owner_token=? AND owner_ready=0) OR (opponent_token=? AND opponent_ready=0)) "
                     "RETURNING *, (SELECT username FROM players WHERE token=telegram_invites.settings_setter) AS setter_username",
-                    (token, token, invite_id, token, token)).fetchone()
+                    (token, token, invite_id, time.time()-86400, token, token)).fetchone()
             if fast is not None:
                 if v7_invite_expired(dict(fast)):
                     return jsonify({'error': 'invitation_not_found_or_expired'}), 404
@@ -2431,8 +2663,10 @@ def join_private_invite(data):
         return
     join_room(game_id)
     if view['role'] == 'player':
+        v71_set_spectator(request.sid)
         emit('resume_game', game_payload(game_id, game, token))
     else:
+        v71_set_spectator(request.sid, game_id)
         payload = game_payload(game_id, game)
         payload['spectator'] = True
         emit('watch_game_data', payload)
