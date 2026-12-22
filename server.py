@@ -1411,7 +1411,7 @@ def register_player(data):
         SID_TOKENS[sid] = token
         SID_EXPIRES[sid] = expires
         player_profile['founder'] = v71_is_owner(token)
-        emit('session_ready', {'profile': player_profile, 'challenge_action_v1': True, 'v71': True})
+        emit('session_ready', {'profile': player_profile, 'challenge_action_v1': True, 'challenge_push_v72': True, 'v71': True})
         requested_game_id = (data or {}).get('resume_game_id', '')
         game_id, game = game_for_player(token)
         if game_id:
@@ -2382,6 +2382,31 @@ def _notify_invite_changed(invite_id, skip_sid=None):
     socketio.emit('private_invite_changed', {'invite_id': invite_id}, to='invite:' + invite_id, skip_sid=skip_sid)
 
 
+def v72_publish_invite_state(invite, view, skip_sid=None):
+    """Send committed, role-correct state to the other player without a new DB read.
+
+    Spectators only receive the original refresh hint. Identities and session
+    tokens remain server-side. Use the same authenticated session registry.
+    """
+    skipped = [skip_sid] if skip_sid else []
+    for key, owner in (('owner_token', True), ('opponent_token', False)):
+        token = invite.get(key)
+        if not token:
+            continue
+        sid = SESSIONS.get(token)
+        if (not sid or sid in skipped or SID_TOKENS.get(sid) != token
+                or SID_EXPIRES.get(sid, 0) <= time.time()):
+            continue
+        payload = {**view, 'role': 'player', 'is_owner': owner, 'is_opponent': not owner}
+        try:
+            socketio.emit('private_invite_state', payload, to=sid)
+            skipped.append(sid)
+        except Exception:
+            # Preserve the original refresh hint if a direct emit failed.
+            app.logger.info('Challenge state push unavailable')
+    _notify_invite_changed(invite['invite_id'], skip_sid=skipped or None)
+
+
 def v7_invite_expired(invite):
     if not invite or invite.get('status') != 'waiting':
         return False
@@ -2464,7 +2489,8 @@ def _challenge_response(invite_id, action, settings=None, socket_token=None, soc
                 if v7_invite_expired(dict(fast)):
                     return jsonify({'error': 'invitation_not_found_or_expired'}), 404
                 changed = True
-                view = _invite_view(dict(fast), token, conn)
+                invite = dict(fast)
+                view = _invite_view(invite, token, conn)
             else:
                 invite = invite_row(invite_id, conn)
                 if not invite or v7_invite_expired(invite):
@@ -2496,10 +2522,7 @@ def _challenge_response(invite_id, action, settings=None, socket_token=None, soc
                     return jsonify({'error': 'invitation_not_found'}), 404
                 view = _invite_view(invite, token, conn)
         if changed:
-            if socket_sid is None:
-                _notify_invite_changed(invite_id)
-            else:
-                _notify_invite_changed(invite_id, skip_sid=socket_sid)
+            v72_publish_invite_state(invite, view, skip_sid=socket_sid)
         if error:
             return jsonify({'error': error, **view}), 409
         return jsonify(view if action == 'read' else {'ok': True, 'both_ready': bool(view['owner_ready'] and view['opponent_ready']), **view})
@@ -2648,7 +2671,7 @@ def join_private_invite(data):
             invite, changed = _claim_invite_in_transaction(conn, invite, token)
             view = _invite_view(invite, token, conn)
         if changed:
-            _notify_invite_changed(invite_id)
+            v72_publish_invite_state(invite, view, skip_sid=request.sid)
     except Exception:
         emit('action_error', {'action': 'join_private_invite', 'message': 'Challenge temporarily unavailable. Retrying.'})
         return

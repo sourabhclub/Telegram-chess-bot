@@ -78,7 +78,7 @@ HELP_TEXT = (
     "• *Create New Game* — Create a Chess Challenge.\n"
     "• *Invite Friends* — Share a match invitation.\n"
     "• *Game Analysis* — Review completed games or import PGN inside the app.\n\n"
-    f"In a group, type @{BOT_USERNAME} and tap Chess Challenge. For groups that allow GIFs, type @{BOT_USERNAME} animated. Type classic for a text invitation."
+    f"In a group or private chat, type @{BOT_USERNAME} and tap Chess Challenge. Animation appears in chats that allow it. Type classic for a text-only invitation."
 )
 
 
@@ -173,8 +173,11 @@ async def inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         from server import create_telegram_invite_for_user
         user = query.from_user
         typed = (query.query or "").strip().lower()
-        # In group contexts, animation is explicit opt-in for chats allowing GIFs.
-        animated = typed == "animated" or (typed != "classic" and query.chat_type in ("private", "sender"))
+        # Default to animation in direct chats and groups. Telegram enforces chat
+        # permissions; if the media edit is rejected, the original text card stays.
+        animated = typed == "animated" or (
+            typed != "classic" and query.chat_type in ("private", "sender", "group", "supergroup")
+        )
         invite_id = await asyncio.to_thread(create_telegram_invite_for_user, user.id, user.username or "", user.first_name or "", user.last_name or "")
         result = InlineQueryResultArticle(
             id=("A" if animated else "C") + invite_id,
