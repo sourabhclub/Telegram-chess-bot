@@ -23,6 +23,7 @@ from telegram import (
 from telegram.ext import (
     Application,
     CommandHandler,
+    CallbackQueryHandler,
     ContextTypes,
     InlineQueryHandler,
     ChosenInlineResultHandler,
@@ -65,12 +66,50 @@ def launch_keyboard() -> InlineKeyboardMarkup:
     )
 
 
-WELCOME = (
-    "♟ *Welcome to Chess Arena!*\n\n"
-    "⚔️ Challenge real players\n🤖 Play against Stockfish\n"
-    "📊 Review your moves and track your rating\n\n"
-    "Choose *Play Chess* to enter the arena."
-)
+WELCOME_BANNER = "https://raw.githubusercontent.com/sourabhclub/Telegram-chess-bot/main/chess_preview.png"
+
+
+def welcome_keyboard():
+    rows = [
+        [InlineKeyboardButton("♟ Open Chess Arena", web_app=WebAppInfo(url=MINI_APP_URL))],
+        [InlineKeyboardButton("Play with Friends", switch_inline_query="")],
+        [InlineKeyboardButton("New Game", callback_data="arena:new"), InlineKeyboardButton("My Profile", web_app=WebAppInfo(url=MINI_APP_URL + ("&" if "?" in MINI_APP_URL else "?") + "view=profile"))],
+        [InlineKeyboardButton("Add to Group", url=f"https://t.me/{BOT_USERNAME}?startgroup=groupgame"), InlineKeyboardButton("How to Play", callback_data="arena:help")],
+    ]
+    updates = os.getenv("ARENA_UPDATES_URL", "").strip()
+    community = os.getenv("ARENA_COMMUNITY_URL", "").strip()
+    links = []
+    if updates.startswith("https://t.me/"):
+        links.append(InlineKeyboardButton("Updates", url=updates))
+    if community.startswith("https://t.me/"):
+        links.append(InlineKeyboardButton("Community", url=community))
+    if links:
+        rows.append(links)
+    return InlineKeyboardMarkup(rows)
+
+
+def welcome_text(user, stats=None):
+    name = (user.first_name or "Player").strip()[:48]
+    intro = f"♟ CHESS ARENA\n\nWelcome, {name}!\n"
+    if stats is None:
+        return intro + "\nRatings temporarily unavailable.\n\nPlay online, challenge friends or review your games."
+    games = int(stats["games"] or 0)
+    win_rate = round(100 * int(stats["wins"] or 0) / games) if games else 0
+    lines = [f"Overall · {stats['rating']} Elo · {games} games · {win_rate}% wins", ""]
+    for label, icon in (("Bullet", "⚡"), ("Blitz", "🔥"), ("Rapid", "◷"), ("Classical", "♜")):
+        category = stats["ratings"].get(label, {"rating": 1200, "games": 0})
+        lines.append(f"{icon} {label}  {category['rating']} · {category['games']} games")
+    return intro + "\n".join(lines) + "\n\nPlay online, challenge friends or review your games."
+
+
+async def welcome_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    if query.data == "arena:new":
+        await create_game(update, context)
+    elif query.data == "arena:help":
+        await help_command(update, context)
+
 
 HELP_TEXT = (
     "📖 *Chess Arena — Help*\n\n"
@@ -97,7 +136,23 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             reply_markup=launch_keyboard(),
         )
         return
-    await update.effective_message.reply_text(WELCOME, parse_mode="Markdown", reply_markup=main_menu())
+    # Mini App buttons are supported in private bot chats. In a group keep
+    # the existing deep-link challenge flow rather than sending a private button.
+    if update.effective_chat.type != "private":
+        await update.effective_message.reply_text("♟ Chess Arena · Open the bot to play.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("Open Chess Arena", url=f"https://t.me/{BOT_USERNAME}?startapp")]]))
+        return
+    stats = None
+    try:
+        from server import telegram_welcome_ratings
+        stats = await asyncio.wait_for(asyncio.to_thread(telegram_welcome_ratings, update.effective_user.id), timeout=3)
+    except Exception:
+        logger.info("Welcome ratings temporarily unavailable")
+    text = welcome_text(update.effective_user, stats)
+    keyboard = welcome_keyboard()
+    try:
+        await update.effective_message.reply_photo(photo=WELCOME_BANNER, caption=text, reply_markup=keyboard)
+    except Exception:
+        await update.effective_message.reply_text(text, reply_markup=keyboard)
 
 
 async def play(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -243,6 +298,7 @@ def build_application() -> Application:
     application.add_handler(CommandHandler("play", play))
     application.add_handler(CommandHandler("challenge", create_game))
     application.add_handler(CommandHandler("invite", invite_friends))
+    application.add_handler(CallbackQueryHandler(welcome_callback, pattern=r"^arena:(new|help)$"))
     application.add_handler(InlineQueryHandler(inline_game_card))
     application.add_handler(ChosenInlineResultHandler(chosen_inline_game_card))
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, menu_text))

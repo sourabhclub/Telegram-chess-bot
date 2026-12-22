@@ -247,7 +247,7 @@ SESSION_TOKEN_RE = re.compile(r'(?:ts:)?[A-Za-z0-9_-]{43}')
 EVENT_LIMITS = {'register_player': 12, 'game_chat': 24, 'set_profile': 8,
                 'create_lobby_game': 8, 'join_lobby_game': 20, 'get_history': 30,
                 'get_public_games': 30, 'get_history_game': 30, 'get_lobby_games': 60,
-                'join_private_invite': 40, 'start_private_invite': 20, 'challenge_action': 20}
+                'join_private_invite': 40, 'start_private_invite': 20, 'challenge_action': 20, 'v75_takeback_request': 6, 'v75_takeback_response': 12}
 
 
 def socket_payload_valid(args):
@@ -734,7 +734,8 @@ def save_active_game(game_id, game, create=False):
         'control': game['control'], 'rated': bool(game.get('rated', True)),
         'created_at': game.get('created_at', time.time()), 'result': game.get('result'),
         'draw_offer': game.get('draw_offer'), 'saved': bool(game.get('saved')),
-        'chat': game.get('chat', []), 'private_invite_id': game.get('private_invite_id'), 'v7_series': game.get('v7_series')
+        'chat': game.get('chat', []), 'private_invite_id': game.get('private_invite_id'), 'v7_series': game.get('v7_series'),
+        'revision': game.get('revision', len(game['board'].move_stack)), 'move_clocks': game.get('move_clocks', [])
     }
     with db_connect() as conn:
         if create:
@@ -769,6 +770,8 @@ def active_game_snapshot(game):
         'private_invite_id': game.get('private_invite_id'),
         'v7_series': json.loads(json.dumps(game.get('v7_series'))),
         'started': game.get('started') is not None,
+        'revision': game.get('revision', len(board.move_stack)),
+        'move_clocks': [list(pair) for pair in game.get('move_clocks', [])],
     }
 
 
@@ -801,6 +804,7 @@ def persist_game_snapshot(game_id, snapshot, connection=None, create=False):
                 'saved': snapshot['saved'],
                 'chat': snapshot['chat'],
                 'v7_series': snapshot.get('v7_series'),
+                'revision': snapshot.get('revision', len(snapshot['moves'])), 'move_clocks': snapshot.get('move_clocks', []),
             }
             if create:
                 conn.execute('INSERT INTO private_game_state(game_id,invite_id,state_json,updated) VALUES(?,?,?,?)',
@@ -838,7 +842,7 @@ def restore_active_games():
             # belong to a cancelled invitation. Keep all legitimate live games.
             rows = conn.execute('''SELECT a.game_id,a.state_json FROM active_games a
                 WHERE NOT EXISTS (SELECT 1 FROM history h WHERE h.game_id=a.game_id)
-                AND NOT EXISTS (SELECT 1 FROM telegram_invites i WHERE i.game_id=a.game_id AND i.status='cancelled')''').fetchall()
+                AND NOT EXISTS (SELECT 1 FROM telegram_invites i WHERE i.game_id=a.game_id AND i.status IN ('cancelled','finished'))''').fetchall()
             chats = {}
             for chat in conn.execute('SELECT c.game_id,c.username,c.message,c.color,c.time,c.avatar FROM private_game_chat c JOIN active_games g ON g.game_id=c.game_id ORDER BY c.id').fetchall():
                 item = dict(chat)
@@ -857,7 +861,8 @@ def restore_active_games():
                 'created_at': data.get('created_at', time.time()), 'control': data.get('control', '10+0'),
                 'chat': data.get('chat', []), 'draw_offer': data.get('draw_offer'),
                 'saved': bool(data.get('saved')), 'rated': bool(data.get('rated', True)),
-                'result': data.get('result'), 'private_invite_id': data.get('private_invite_id'), 'v7_series': data.get('v7_series')
+                'result': data.get('result'), 'private_invite_id': data.get('private_invite_id'), 'v7_series': data.get('v7_series'),
+                'revision': max(len(board.move_stack), int(data.get('revision', len(board.move_stack)))), 'move_clocks': data.get('move_clocks', [])
             }
             if game.get('private_invite_id'):
                 if chats.get(row['game_id']):
@@ -878,7 +883,8 @@ def private_game_save(game_id, game):
                'control': game['control'], 'rated': bool(game.get('rated', True)),
                'created_at': game.get('created_at', time.time()), 'result': game.get('result'),
                'started': bool(game.get('started') is not None), 'draw_offer': game.get('draw_offer'),
-               'saved': bool(game.get('saved')), 'chat': game.get('chat', []), 'v7_series': game.get('v7_series')}
+               'saved': bool(game.get('saved')), 'chat': game.get('chat', []), 'v7_series': game.get('v7_series'),
+               'revision': game.get('revision', len(game['board'].move_stack)), 'move_clocks': game.get('move_clocks', [])}
     with db_connect() as conn:
         conn.execute('UPDATE private_game_state SET state_json=?,updated=? WHERE game_id=? AND invite_id=?',
                      (json.dumps(payload), time.time(), game_id, game['private_invite_id']))
@@ -909,7 +915,8 @@ def restore_private_games():
                     'created_at': data.get('created_at', time.time()), 'control': data.get('control', '10+0'),
                     'chat': data.get('chat', []), 'draw_offer': data.get('draw_offer'), 'saved': bool(data.get('saved')),
                     'rated': bool(data.get('rated', True)), 'result': data.get('result'),
-                    'private_invite_id': row['invite_id'], 'v7_series': data.get('v7_series')}
+                    'private_invite_id': row['invite_id'], 'v7_series': data.get('v7_series'),
+                    'revision': max(len(board.move_stack), int(data.get('revision', len(board.move_stack)))), 'move_clocks': data.get('move_clocks', [])}
             if chats.get(row['game_id']): game['chat'] = chats[row['game_id']]
             if row['history_result']:
                 # A pre-V7.2.1 stale private snapshot may predate its result.
@@ -1054,6 +1061,9 @@ def game_payload(game_id, game, token=None):
         'moves': game_moves(game), 'white_moves': white_moves, 'black_moves': black_moves,
         'cancel_allowed': white_moves <= 4 and black_moves <= 4,
         'last_move': board.peek().uci() if board.move_stack else None,
+        'revision': game.get('revision', len(board.move_stack)),
+        'takeback_available': not game.get('rated', True) and bool(board.move_stack) and len(game.get('move_clocks', [])) == len(board.move_stack) and not game.get('result') and not board.is_game_over(),
+        'takeback_offer': v75_takeback_view(game),
         'white_name': white_player['username'],
         'black_name': black_player['username'],
         'white_founder': v71_is_owner(game['white_token']),
@@ -1124,6 +1134,7 @@ def finish_game_fast(game_id, game, result):
     game['result'] = result
     game['started'] = None
     game['draw_offer'] = None
+    game.pop('takeback_offer', None)
 
     # Compute the expected rating delta from the already-cached player records.
     # This keeps the result popup immediate; the durable transaction follows in a worker.
@@ -1145,6 +1156,12 @@ def finish_game_fast(game_id, game, result):
             payload['result'] = result
             socketio.emit('game_finished', payload, to=player_sid)
 
+    # Only spectators receive the room terminal state; players already received their personal result.
+    viewers = [sid for sid, gid in list(V71_VIEWERS.items()) if gid == game_id]
+    if viewers:
+        payload = game_payload(game_id, game)
+        for sid in viewers:
+            socketio.emit('game_state', payload, to=sid)
     # The database transaction, active-game cleanup and final rating refresh happen
     # asynchronously so a slow Neon round-trip cannot delay the result popup.
     socketio.start_background_task(_finish_game_persistence_worker, game_id, game, result)
@@ -1228,6 +1245,10 @@ def timer_worker():
         with STATE_LOCK:
             now = time.monotonic()
             for game_id, game in list(GAMES.items()):
+                offer = game.get('takeback_offer')
+                if offer and offer['expires'] <= time.time():
+                    game.pop('takeback_offer', None)
+                    socketio.emit('v75_takeback_state', {'game_id': game_id, 'offer': None, 'message': 'Takeback request expired.'}, to=game_id)
                 if game.get('result') or game['board'].is_game_over() or game.get('started') is None:
                     continue
                 white_time, black_time = clock_values(game, now)
@@ -1288,7 +1309,7 @@ def start_game(token_a, token_b, prefs_a, prefs_b, sid_a, sid_b, private_invite_
         'white_time': float(initial), 'black_time': float(initial), 'increment': increment,
         'started': time.monotonic(), 'created_at': time.time(), 'control': prefs_a['control'], 'chat': [],
         'draw_offer': None, 'saved': False, 'private_invite_id': private_invite_id,
-        'rated': bool(prefs_a.get('rated', True)),
+        'rated': bool(prefs_a.get('rated', True)), 'revision': 0, 'move_clocks': [],
     }
     if v7_series:
         game['v7_series'] = v7_series
@@ -1296,8 +1317,8 @@ def start_game(token_a, token_b, prefs_a, prefs_b, sid_a, sid_b, private_invite_
         # Publish the match only after the invitation and both snapshots commit.
         with db_connect() as conn:
             cur = conn.execute("UPDATE telegram_invites SET status='started',game_id=? WHERE invite_id=? "
-                               "AND status='waiting' AND game_id IS NULL AND owner_ready=1 AND opponent_ready=1",
-                               (game_id, private_invite_id))
+                               "AND status='waiting' AND game_id IS NULL AND owner_ready=1 AND opponent_ready=1 AND created>=?",
+                               (game_id, private_invite_id, time.time()-86400))
             if cur.rowcount != 1:
                 raise ValueError('challenge_already_started')
             persist_game_snapshot(game_id, active_game_snapshot(game), connection=conn, create=True)
@@ -1305,6 +1326,8 @@ def start_game(token_a, token_b, prefs_a, prefs_b, sid_a, sid_b, private_invite_
     else:
         save_active_game(game_id, game, create=True)
         GAMES[game_id] = game
+    # Do not charge either player for the database commit before delivery.
+    game['started'] = time.monotonic()
     v71_set_spectator(sid_a)
     v71_set_spectator(sid_b)
     join_room(game_id, sid=sid_a)
@@ -1437,7 +1460,7 @@ def register_player(data):
         SID_TOKENS[sid] = token
         SID_EXPIRES[sid] = expires
         player_profile['founder'] = v71_is_owner(token)
-        emit('session_ready', {'profile': player_profile, 'challenge_action_v1': True, 'challenge_push_v72': True, 'v71': True})
+        emit('session_ready', {'profile': player_profile, 'challenge_action_v1': True, 'challenge_push_v72': True, 'v71': True, 'v75': True})
         requested_game_id = (data or {}).get('resume_game_id', '')
         game_id, game = game_for_player(token)
         if game_id:
@@ -1556,18 +1579,125 @@ def make_move(data):
         if move not in board.legal_moves:
             emit('error_message', {'message': 'Illegal move.'})
             return
+        if type(data.get('revision')) is int and data['revision'] != game.get('revision', len(board.move_stack)):
+            emit('error_message', {'message': 'Position changed. Reconnect to the current position.'})
+            return
+        if not game.get('rated', True):
+            clocks = game.setdefault('move_clocks', [])
+            # Existing pre-V7.5 games cannot restore clocks for old moves.
+            if len(clocks) == len(board.move_stack):
+                clocks.append([white_time, black_time])
+        game['revision'] = game.get('revision', len(board.move_stack)) + 1
         game['white_time'], game['black_time'] = white_time, black_time
         if side == 'white': game['white_time'] += game['increment']
         else: game['black_time'] += game['increment']
         board.push(move)
+        if game.pop('takeback_offer', None):
+            socketio.emit('v75_takeback_state', {'game_id': game_id, 'offer': None, 'message': 'Takeback request cleared by a move.'}, to=game_id)
         if game.get('draw_offer'):
             game['draw_offer'] = None
             socketio.emit('draw_offer_cancelled', {'message': 'Draw offer cleared after a move.'}, to=game_id)
         game['started'] = None if board.is_game_over() else time.monotonic()
         if board.is_game_over():
             finish_game_fast(game_id, game, board.result())
+        elif len(board.move_stack) >= 8 and board.is_repetition(3):
+            game['termination'] = 'Threefold repetition'
+            finish_game_fast(game_id, game, '1/2-1/2')
         else:
             broadcast_state(game_id, game)
+
+
+def v75_takeback_view(game):
+    offer = game.get('takeback_offer')
+    if not offer or offer['expires'] <= time.time() or game.get('result'):
+        return None
+    return {key: offer[key] for key in ('id', 'color', 'plies', 'expires')}
+
+
+def v75_takeback_error(action, message):
+    emit('action_error', {'action': action, 'message': message})
+    return {'ok': False, 'message': message}
+
+
+@secure_event('v75_takeback_request')
+def v75_takeback_request(data):
+    data = data if isinstance(data, dict) else {}
+    token = SID_TOKENS.get(request.sid)
+    game_id = data.get('game_id')
+    with STATE_LOCK:
+        game = GAMES.get(game_id)
+        side = player_color(game, token) if game and token and SESSIONS.get(token)==request.sid else None
+        if not side or game.get('result') or game['board'].is_game_over() or game.get('rated', True):
+            return v75_takeback_error('v75_takeback_request', 'Takeback is available only in active casual matches.')
+        board = game['board']
+        revision = game.get('revision', len(board.move_stack))
+        if type(data.get('revision')) is not int or data['revision'] != revision:
+            return v75_takeback_error('v75_takeback_request', 'Position changed. Try again.')
+        if not board.move_stack or len(game.get('move_clocks', [])) != len(board.move_stack):
+            return v75_takeback_error('v75_takeback_request', 'No supported previous move to take back.')
+        # Rewind to just before the requester's most recent move: one ply if
+        # the opponent is to move, otherwise two plies (only with consent).
+        plies = 2 if board.turn == (side == 'white') else 1
+        if len(board.move_stack) < plies:
+            return v75_takeback_error('v75_takeback_request', 'You have not made a move yet.')
+        now = time.time()
+        if v75_takeback_view(game):
+            return v75_takeback_error('v75_takeback_request', 'A takeback request is already pending.')
+        last = game.setdefault('takeback_request_times', {})
+        if now - last.get(side, 0) < 15:
+            return v75_takeback_error('v75_takeback_request', 'Wait a few seconds before requesting again.')
+        opponent = game['black_token'] if side == 'white' else game['white_token']
+        if not SESSIONS.get(opponent):
+            return v75_takeback_error('v75_takeback_request', 'Your opponent is offline.')
+        last[side] = now
+        game['takeback_offer'] = {'id': secrets.token_urlsafe(9), 'color': side, 'plies': plies, 'expires': now+25, 'revision': revision}
+        socketio.emit('v75_takeback_state', {'game_id': game_id, 'offer': v75_takeback_view(game)}, to=game_id)
+        return {'ok': True}
+
+
+@secure_event('v75_takeback_response')
+def v75_takeback_response(data):
+    data = data if isinstance(data, dict) else {}
+    token = SID_TOKENS.get(request.sid)
+    game_id = data.get('game_id')
+    with STATE_LOCK:
+        game = GAMES.get(game_id)
+        side = player_color(game, token) if token and game and SESSIONS.get(token)==request.sid else None
+        if not side or game.get('result') or game['board'].is_game_over() or game.get('rated', True):
+            return v75_takeback_error('v75_takeback_response', 'Takeback unavailable.')
+        offer = game.get('takeback_offer')
+        board = game['board']
+        revision = game.get('revision', len(board.move_stack))
+        if not offer or offer['id'] != data.get('offer_id') or offer['expires'] <= time.time() or offer['revision'] != revision:
+            return v75_takeback_error('v75_takeback_response', 'Takeback request expired or position changed.')
+        if side == offer['color'] or type(data.get('accept')) is not bool:
+            return v75_takeback_error('v75_takeback_response', 'Only the opponent can accept or decline.')
+        if not data['accept']:
+            game.pop('takeback_offer', None)
+            socketio.emit('v75_takeback_state', {'game_id': game_id, 'offer': None, 'message': 'Takeback declined.'}, to=game_id)
+            return {'ok': True}
+        now_clocks = clock_values(game)
+        if min(now_clocks) <= 0:
+            return v75_takeback_error('v75_takeback_response', 'Time has expired.')
+        clocks = game.get('move_clocks', [])
+        plies = offer['plies']
+        if plies not in (1,2) or len(board.move_stack) < plies or len(clocks) != len(board.move_stack):
+            return v75_takeback_error('v75_takeback_response', 'Previous clocks are unavailable.')
+        white, black = clocks[-plies]
+        for _ in range(plies):
+            board.pop()
+        del clocks[-plies:]
+        game['white_time'], game['black_time'] = float(white), float(black)
+        game['started'] = time.monotonic()
+        game['revision'] = revision + 1
+        game.pop('takeback_offer', None)
+        if game.get('draw_offer'):
+            game['draw_offer'] = None
+            socketio.emit('draw_offer_cancelled', {'message': 'Draw offer cleared.'}, to=game_id)
+        # Same authoritative state and FIFO persistence as legal moves.
+        broadcast_state(game_id, game)
+        socketio.emit('v75_takeback_state', {'game_id': game_id, 'offer': None, 'message': 'Takeback accepted.'}, to=game_id)
+        return {'ok': True}
 
 
 @secure_event('cancel_game')
@@ -2039,7 +2169,8 @@ def get_pgn(data):
     token = SID_TOKENS.get(request.sid)
     game_id = (data or {}).get('game_id')
     game = GAMES.get(game_id)
-    if token and game and token in (game['white_token'], game['black_token']):
+    if token and game and (token in (game['white_token'], game['black_token']) or
+            (bool(game.get('result') or game['board'].is_game_over()) and V71_VIEWERS.get(request.sid) == game_id)):
         emit('pgn_data', {'game_id': game_id, 'pgn': make_pgn(game)})
         return
     emit('action_error', {'action': 'get_pgn', 'message': 'PGN unavailable for this game.'})
@@ -2508,9 +2639,9 @@ def _claim_invite_in_transaction(conn, invite, token):
     if token != invite['owner_token'] and not invite['opponent_token'] and invite['status'] == 'waiting':
         row = conn.execute(
             "UPDATE telegram_invites SET opponent_token=? WHERE invite_id=? "
-            "AND opponent_token IS NULL AND status='waiting' RETURNING *, "
+            "AND opponent_token IS NULL AND status='waiting' AND created>=? RETURNING *, "
             "(SELECT username FROM players WHERE token=telegram_invites.settings_setter) AS setter_username",
-            (token, invite['invite_id'])).fetchone()
+            (token, invite['invite_id'], time.time()-86400)).fetchone()
         if row is not None:
             return dict(row), True
         current = invite_row(invite['invite_id'], conn)
@@ -2537,10 +2668,10 @@ def _invite_view(invite, token, conn):
             'is_owner': is_owner, 'is_opponent': is_opponent, 'settings_locked': bool(settings),
             'settings': settings, 'settings_setter': setter_profile, 'owner_ready': bool(invite['owner_ready']),
             'opponent_ready': bool(invite['opponent_ready']), 'opponent_joined': bool(invite.get('opponent_token')),
-            'game_id': invite.get('game_id')}
+            'game_id': invite.get('game_id'), 'expires_at': float(invite['created'])+86400 if invite['status']=='waiting' else None}
 
 
-def _challenge_response(invite_id, action, settings=None, socket_token=None, socket_sid=None):
+def _challenge_response(invite_id, action, settings=None, socket_token=None, socket_sid=None, auto_start=False):
     """One checkout/commit per HTTP operation. Keep the existing auth and rate limits."""
     started = time.monotonic()
     changed = False
@@ -2589,8 +2720,8 @@ def _challenge_response(invite_id, action, settings=None, socket_token=None, soc
                     return jsonify({'error': 'spectators_cannot_change_settings' if action == 'settings' else 'spectators_cannot_ready'}), 403
                 if action == 'settings':
                     row = conn.execute("UPDATE telegram_invites SET settings_json=?,settings_setter=? WHERE invite_id=? "
-                                       "AND settings_json IS NULL AND status='waiting' RETURNING *",
-                                       (json.dumps(settings), token, invite_id)).fetchone()
+                                       "AND settings_json IS NULL AND status='waiting' AND created>=? RETURNING *",
+                                       (json.dumps(settings), token, invite_id, time.time()-86400)).fetchone()
                     if row is None:
                         invite = invite_row(invite_id, conn)
                         # Return the authoritative state even if another player won the race.
@@ -2604,12 +2735,19 @@ def _challenge_response(invite_id, action, settings=None, socket_token=None, soc
                     else:
                         col = 'owner_ready' if token == invite['owner_token'] else 'opponent_ready'
                         if not invite[col] and invite['status'] == 'waiting':
-                            row = conn.execute(f"UPDATE telegram_invites SET {col}=1 WHERE invite_id=? AND status='waiting' RETURNING *", (invite_id,)).fetchone()
+                            row = conn.execute(f"UPDATE telegram_invites SET {col}=1 WHERE invite_id=? AND status='waiting' AND created>=? RETURNING *", (invite_id, time.time()-86400)).fetchone()
                             invite = dict(row) if row is not None else invite_row(invite_id, conn)
                             changed = changed or row is not None
                 if not invite:
                     return jsonify({'error': 'invitation_not_found'}), 404
                 view = _invite_view(invite, token, conn)
+        # The authenticated second Ready uses the just-committed row. An
+        # explicit start event remains a fallback after connection loss.
+        if auto_start and socket_sid and not error and action == 'ready' and view['status'] == 'waiting' and view['owner_ready'] and view['opponent_ready'] and view['role'] == 'player':
+            gid = v75_start_ready_invite(invite_id, invite, automatic=True)
+            if gid:
+                view.update(status='started', game_id=gid, expires_at=None)
+                invite = {**invite, 'status':'started', 'game_id':gid}
         if changed:
             v72_publish_invite_state(invite, view, skip_sid=socket_sid)
         if error:
@@ -2692,7 +2830,7 @@ def challenge_action(data):
         return {'status': 503, 'data': {'error': 'server_busy'}}
     try:
         response = app.make_response(_challenge_response(data.get('invite_id'), action, settings,
-                                                        socket_token=token, socket_sid=sid))
+                                                        socket_token=token, socket_sid=sid, auto_start=True))
         return {'status': response.status_code, 'data': response.get_json()}
     finally:
         HTTP_DATA_SLOTS.release()
@@ -2700,10 +2838,15 @@ def challenge_action(data):
 
 @secure_event('start_private_invite')
 def start_private_invite(data):
-    token = SID_TOKENS.get(request.sid)
     invite_id = (data or {}).get('invite_id')
+    return v75_start_ready_invite(invite_id)
+
+
+def v75_start_ready_invite(invite_id, invite=None, automatic=False):
+    token = SID_TOKENS.get(request.sid)
     try:
-        invite = invite_row(invite_id)
+        if invite is None:
+            invite = invite_row(invite_id)
     except Exception:
         emit('action_error', {'action': 'start_private_invite', 'invite_id': invite_id, 'message': 'Challenge storage temporarily unavailable. Retry connection.'})
         return
@@ -2713,6 +2856,8 @@ def start_private_invite(data):
             return
         existing_id = invite.get('game_id') or next((gid for gid, g in GAMES.items() if g.get('private_invite_id') == invite_id), None)
         if existing_id:
+            if automatic:
+                return existing_id
             game = GAMES.get(existing_id)
             if game:
                 if token in (game['white_token'], game['black_token']):
@@ -2749,6 +2894,7 @@ def start_private_invite(data):
             emit('action_error', {'action': 'start_private_invite', 'invite_id': invite_id, 'message': 'Could not start match yet. Retrying when connected.'})
             return
         socketio.emit('private_game_started', {'invite_id': invite_id, 'game_id': game_id}, to='invite:' + invite_id)
+        return game_id
 
 
 @secure_event('join_private_invite')
@@ -2802,12 +2948,32 @@ def create_telegram_invite_for_user(telegram_user_id, username='', first_name=''
         raise ValueError('invitation_rate_limit')
     invite_id = secrets.token_urlsafe(12)
     with db_connect() as conn:
-        token, _ = _upsert_telegram_player(conn, telegram_user_id, first_name, '', last_name)
-        conn.execute('INSERT INTO telegram_invites(invite_id,owner_token,created) VALUES(?,?,?)',
-                     (invite_id, token, time.time()))
+        if USE_POSTGRES:
+            token = 'tg:' + str(telegram_user_id)
+            label = (' '.join(x for x in (str(first_name or '').strip(), str(last_name or '').strip()) if x) or ('Player-' + str(telegram_user_id)[-5:])).strip()[:32]
+            conn.execute('''WITH player_ready AS (
+                INSERT INTO players(token,username,rating,avatar) VALUES(?,?,1200,'')
+                ON CONFLICT(token) DO UPDATE SET username=excluded.username RETURNING token
+                )
+                INSERT INTO telegram_invites(invite_id,owner_token,created)
+                SELECT ?,token,? FROM player_ready''', (token,label,invite_id,time.time()))
+        else:
+            token, _ = _upsert_telegram_player(conn, telegram_user_id, first_name, '', last_name)
+            conn.execute('INSERT INTO telegram_invites(invite_id,owner_token,created) VALUES(?,?,?)',
+                         (invite_id, token, time.time()))
     with PLAYER_CACHE_LOCK:
         PLAYER_CACHE.pop(token, None)
     return invite_id
+
+
+def telegram_welcome_ratings(telegram_user_id):
+    token = 'tg:' + str(telegram_user_id)
+    with db_connect() as conn:
+        player = conn.execute('SELECT rating,games,wins FROM players WHERE token=?', (token,)).fetchone()
+        rows = conn.execute('SELECT category,rating,games FROM arena_category_ratings WHERE player_token=?', (token,)).fetchall() if player else []
+    return {'rating': player['rating'] if player else 1200, 'games': player['games'] if player else 0,
+            'wins': player['wins'] if player else 0,
+            'ratings': {r['category']: {'rating': r['rating'], 'games': r['games']} for r in rows}}
 
 
 def create_private_invite(telegram_user_id, username='', first_name=''):
