@@ -308,7 +308,7 @@ def secure_event(event):
             # Isolate expensive reads and registration from gameplay events.
             if event in ('register_player', 'get_history', 'get_history_game',
                          'get_public_games', 'get_current_games', 'get_profile',
-                         'watch_game', 'join_private_invite', 'v6_profile_stats', 'v6_social_get', 'v6_social_action', 'v6_friend_challenge', 'v6_share_game', 'v7_invite_create', 'v71_profile', 'v71_owner_dashboard', 'v71_analysis_used', 'v71_card_link'):
+                         'watch_game', 'join_private_invite', 'start_private_invite', 'v6_profile_stats', 'v6_social_get', 'v6_social_action', 'v6_friend_challenge', 'v6_share_game', 'v7_invite_create', 'v71_profile', 'v71_owner_dashboard', 'v71_analysis_used', 'v71_card_link'):
                 if not SOCKET_READ_SLOTS.acquire(blocking=False):
                     abuse_notice('socket_read_capacity')
                     if event == 'register_player':
@@ -720,7 +720,7 @@ def invite_row(invite_id, conn=None):
     if conn is None:
         with db_connect() as connection:
             return invite_row(invite_id, connection)
-    row = conn.execute('SELECT * FROM telegram_invites WHERE invite_id=?', (invite_id,)).fetchone()
+    row = conn.execute('SELECT i.*,p.username AS setter_username FROM telegram_invites i LEFT JOIN players p ON p.token=i.settings_setter WHERE i.invite_id=?', (invite_id,)).fetchone()
     return dict(row) if row else None
 
 
@@ -2405,15 +2405,47 @@ def telegram_auth():
         if not rate_allowed(('telegram-login', user['id']), 12):
             return jsonify({'error': 'rate_limited'}), 429, {'Retry-After': '60'}
         session_token = 'ts:' + secrets.token_urlsafe(32)
+        invite_id = body.get('invite_id', '')
+        invite = None
+        view = None
+        invite_error = None
+        claimed = False
         with db_connect() as conn:
             token, player = _upsert_telegram_player(conn, user['id'], user.get('first_name', ''), user.get('photo_url', ''), user.get('last_name', ''))
             conn.execute('INSERT INTO telegram_sessions(session_token,player_token,expires) VALUES(?,?,?)',
                          (session_token, token, time.time() + 86400))
+            if isinstance(invite_id, str) and re.fullmatch(r'[A-Za-z0-9_-]{16}', invite_id) and rate_allowed(('invite-read', token), 45):
+                # An unavailable challenge must not prevent a valid sign-in.
+                conn.execute('SAVEPOINT arena_launch_invite')
+                try:
+                    invite = invite_row(invite_id, conn)
+                    if invite and invite.get('status') != 'cancelled' and not v7_invite_expired(invite):
+                        invite, claimed = _claim_invite_in_transaction(conn, invite, token)
+                        view = _invite_view(invite, token, conn)
+                    else:
+                        invite_error = 'invitation_not_found_or_expired'
+                except Exception:
+                    conn.execute('ROLLBACK TO SAVEPOINT arena_launch_invite')
+                    invite = view = invite_error = None
+                    claimed = False
+                    app.logger.info('Initial challenge lookup unavailable; continuing login')
+                finally:
+                    conn.execute('RELEASE SAVEPOINT arena_launch_invite')
+        if claimed:
+            try:
+                v72_publish_invite_state(invite, view)
+            except Exception:
+                app.logger.info('Initial challenge state push unavailable')
         with PLAYER_CACHE_LOCK:
             PLAYER_CACHE.pop(token, None)
         profile = {key: player[key] for key in ('username', 'rating', 'avatar', 'games', 'wins', 'losses', 'draws')}
         profile['avatar'] = safe_avatar(profile['avatar'])
-        return jsonify({'player_token': session_token, 'profile': profile, 'telegram_id': user['id']})
+        response = {'player_token': session_token, 'profile': profile, 'telegram_id': user['id']}
+        if view is not None:
+            response['invite_state'] = view
+        elif invite_error:
+            response['invite_error'] = invite_error
+        return jsonify(response)
     except Exception:
         app.logger.warning('Telegram login storage unavailable')
         return jsonify({'error': 'database_temporarily_unavailable'}), 503
@@ -2476,7 +2508,8 @@ def _claim_invite_in_transaction(conn, invite, token):
     if token != invite['owner_token'] and not invite['opponent_token'] and invite['status'] == 'waiting':
         row = conn.execute(
             "UPDATE telegram_invites SET opponent_token=? WHERE invite_id=? "
-            "AND opponent_token IS NULL AND status='waiting' RETURNING *",
+            "AND opponent_token IS NULL AND status='waiting' RETURNING *, "
+            "(SELECT username FROM players WHERE token=telegram_invites.settings_setter) AS setter_username",
             (token, invite['invite_id'])).fetchone()
         if row is not None:
             return dict(row), True
@@ -2669,31 +2702,36 @@ def challenge_action(data):
 def start_private_invite(data):
     token = SID_TOKENS.get(request.sid)
     invite_id = (data or {}).get('invite_id')
-    with STATE_LOCK:
+    try:
         invite = invite_row(invite_id)
-        if not token or not invite or invite.get('status') == 'cancelled' or v7_invite_expired(invite) or token not in (invite['owner_token'], invite.get('opponent_token')):
-            emit('action_error', {'action': 'start_private_invite', 'message': 'You are not a player in this invitation.'})
+    except Exception:
+        emit('action_error', {'action': 'start_private_invite', 'invite_id': invite_id, 'message': 'Challenge storage temporarily unavailable. Retry connection.'})
+        return
+    with STATE_LOCK:
+        if not token or SID_TOKENS.get(request.sid) != token or SESSIONS.get(token) != request.sid or not invite or invite.get('status') == 'cancelled' or v7_invite_expired(invite) or token not in (invite['owner_token'], invite.get('opponent_token')):
+            emit('action_error', {'action': 'start_private_invite', 'invite_id': invite_id, 'message': 'You are not a player in this invitation.'})
             return
-        if invite.get('game_id'):
-            game = GAMES.get(invite['game_id'])
+        existing_id = invite.get('game_id') or next((gid for gid, g in GAMES.items() if g.get('private_invite_id') == invite_id), None)
+        if existing_id:
+            game = GAMES.get(existing_id)
             if game:
                 if token in (game['white_token'], game['black_token']):
                     resume_game_clock(game)
-                join_room(invite['game_id'])
+                join_room(existing_id)
                 emit('resume_game' if token in (game['white_token'], game['black_token']) else 'watch_game_data',
-                     game_payload(invite['game_id'], game, token if token in (game['white_token'], game['black_token']) else None))
+                     game_payload(existing_id, game, token if token in (game['white_token'], game['black_token']) else None))
                 emit('chat_history', list(game['chat']))
             return
         if not invite['settings_json'] or not invite['owner_ready'] or not invite['opponent_ready']:
-            emit('action_error', {'action': 'start_private_invite', 'message': 'Both players must save settings and confirm Ready.'})
+            emit('action_error', {'action': 'start_private_invite', 'invite_id': invite_id, 'message': 'Both players must save settings and confirm Ready.'})
             return
         owner_sid = SESSIONS.get(invite['owner_token'])
         opponent_sid = SESSIONS.get(invite['opponent_token'])
-        if not owner_sid or not opponent_sid:
-            emit('action_error', {'action': 'start_private_invite', 'message': 'Both players must be connected to start.'})
+        if not owner_sid or not opponent_sid or any(SID_TOKENS.get(sid) != t or SID_EXPIRES.get(sid, 0) <= time.time() for sid, t in ((owner_sid, invite['owner_token']), (opponent_sid, invite['opponent_token']))):
+            emit('action_error', {'action': 'start_private_invite', 'invite_id': invite_id, 'message': 'Both players must be connected to start.'})
             return
         if any(game_for_player(t)[0] for t in (invite['owner_token'], invite['opponent_token'])):
-            emit('action_error', {'action': 'start_private_invite', 'message': 'Finish your active match before starting this challenge.'})
+            emit('action_error', {'action': 'start_private_invite', 'invite_id': invite_id, 'message': 'Finish your active match before starting this challenge.'})
             return
         settings = json.loads(invite['settings_json'])
         setter = invite.get('settings_setter') or invite['owner_token']
@@ -2708,7 +2746,7 @@ def start_private_invite(data):
                                  owner_sid, opponent_sid, private_invite_id=invite_id, v7_series=series)
         except Exception:
             app.logger.warning('Challenge start temporarily unavailable')
-            emit('action_error', {'action': 'start_private_invite', 'message': 'Could not start match yet. Retrying when connected.'})
+            emit('action_error', {'action': 'start_private_invite', 'invite_id': invite_id, 'message': 'Could not start match yet. Retrying when connected.'})
             return
         socketio.emit('private_game_started', {'invite_id': invite_id, 'game_id': game_id}, to='invite:' + invite_id)
 
@@ -2718,20 +2756,20 @@ def join_private_invite(data):
     token = SID_TOKENS.get(request.sid)
     invite_id = (data or {}).get('invite_id')
     if not token or SESSIONS.get(token) != request.sid:
-        emit('action_error', {'action': 'join_private_invite', 'message': 'Invitation unavailable.'})
+        emit('action_error', {'action': 'join_private_invite', 'invite_id': invite_id, 'message': 'Invitation unavailable.'})
         return
     try:
         with db_connect() as conn:
             invite = invite_row(invite_id, conn)
             if not invite or invite.get('status') == 'cancelled' or v7_invite_expired(invite):
-                emit('action_error', {'action': 'join_private_invite', 'message': 'Invitation unavailable.'})
+                emit('action_error', {'action': 'join_private_invite', 'invite_id': invite_id, 'message': 'Invitation unavailable.'})
                 return
             invite, changed = _claim_invite_in_transaction(conn, invite, token)
             view = _invite_view(invite, token, conn)
-        if changed:
+        if changed or (view['status'] == 'waiting' and view['owner_ready'] and view['opponent_ready']):
             v72_publish_invite_state(invite, view, skip_sid=request.sid)
     except Exception:
-        emit('action_error', {'action': 'join_private_invite', 'message': 'Challenge temporarily unavailable. Retrying.'})
+        emit('action_error', {'action': 'join_private_invite', 'invite_id': invite_id, 'message': 'Challenge temporarily unavailable. Retry connection.'})
         return
     game_id = invite.get('game_id')
     if not game_id:
@@ -2740,13 +2778,13 @@ def join_private_invite(data):
         return
     game = GAMES.get(game_id)
     if not game:
-        emit('action_error', {'action': 'join_private_invite', 'message': 'Saved game could not be restored.'})
+        emit('action_error', {'action': 'join_private_invite', 'invite_id': invite_id, 'message': 'Saved game could not be restored.'})
         return
     join_room(game_id)
     if view['role'] == 'player':
         with STATE_LOCK:
             if GAMES.get(game_id) is not game:
-                emit('action_error', {'action': 'join_private_invite', 'message': 'Invitation unavailable.'})
+                emit('action_error', {'action': 'join_private_invite', 'invite_id': invite_id, 'message': 'Invitation unavailable.'})
                 return
             resume_game_clock(game)
         v71_set_spectator(request.sid)
