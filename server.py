@@ -724,7 +724,7 @@ def invite_row(invite_id, conn=None):
     return dict(row) if row else None
 
 
-def save_active_game(game_id, game):
+def save_active_game(game_id, game, create=False):
     """Persist all live games (including normal matchmaking) after each state change."""
     white_time, black_time = clock_values(game)
     payload = {
@@ -737,9 +737,14 @@ def save_active_game(game_id, game):
         'chat': game.get('chat', []), 'private_invite_id': game.get('private_invite_id'), 'v7_series': game.get('v7_series')
     }
     with db_connect() as conn:
-        conn.execute('INSERT INTO active_games(game_id,state_json,updated) VALUES(?,?,?) '
-                     'ON CONFLICT(game_id) DO UPDATE SET state_json=excluded.state_json,updated=excluded.updated',
-                     (game_id, json.dumps(payload), time.time()))
+        if create:
+            conn.execute('INSERT INTO active_games(game_id,state_json,updated) VALUES(?,?,?)',
+                         (game_id, json.dumps(payload), time.time()))
+        else:
+            # Only start_game can create an active row. A late chat or draw
+            # write must never recreate a cancelled/finished game.
+            conn.execute('UPDATE active_games SET state_json=?,updated=? WHERE game_id=?',
+                         (json.dumps(payload), time.time(), game_id))
 
 
 def active_game_snapshot(game):
@@ -767,14 +772,16 @@ def active_game_snapshot(game):
     }
 
 
-def persist_game_snapshot(game_id, snapshot, connection=None):
+def persist_game_snapshot(game_id, snapshot, connection=None, create=False):
     """Persist a captured state, optionally inside a caller-owned transaction."""
     with (db_connect() if connection is None else nullcontext(connection)) as conn:
-        conn.execute(
-            'INSERT INTO active_games(game_id,state_json,updated) VALUES(?,?,?) '
-            'ON CONFLICT(game_id) DO UPDATE SET state_json=excluded.state_json,updated=excluded.updated',
-            (game_id, json.dumps(snapshot), time.time())
-        )
+        if create:
+            conn.execute('INSERT INTO active_games(game_id,state_json,updated) VALUES(?,?,?)',
+                         (game_id, json.dumps(snapshot), time.time()))
+        else:
+            # UPDATE cannot resurrect an active row deleted by cancellation.
+            conn.execute('UPDATE active_games SET state_json=?,updated=? WHERE game_id=?',
+                         (json.dumps(snapshot), time.time(), game_id))
         invite_id = snapshot.get('private_invite_id')
         if invite_id:
             private_payload = {
@@ -795,11 +802,12 @@ def persist_game_snapshot(game_id, snapshot, connection=None):
                 'chat': snapshot['chat'],
                 'v7_series': snapshot.get('v7_series'),
             }
-            conn.execute(
-                'INSERT INTO private_game_state(game_id,invite_id,state_json,updated) VALUES(?,?,?,?) '
-                'ON CONFLICT(game_id) DO UPDATE SET state_json=excluded.state_json,updated=excluded.updated',
-                (game_id, invite_id, json.dumps(private_payload), time.time())
-            )
+            if create:
+                conn.execute('INSERT INTO private_game_state(game_id,invite_id,state_json,updated) VALUES(?,?,?,?)',
+                             (game_id, invite_id, json.dumps(private_payload), time.time()))
+            else:
+                conn.execute('UPDATE private_game_state SET state_json=?,updated=? WHERE game_id=? AND invite_id=?',
+                             (json.dumps(private_payload), time.time(), game_id, invite_id))
 
 
 def persistence_worker():
@@ -826,7 +834,11 @@ def delete_active_game(game_id):
 def restore_active_games():
     try:
         with db_connect() as conn:
-            rows = conn.execute('SELECT game_id,state_json FROM active_games').fetchall()
+            # Ignore old snapshots that were already committed to history or
+            # belong to a cancelled invitation. Keep all legitimate live games.
+            rows = conn.execute('''SELECT a.game_id,a.state_json FROM active_games a
+                WHERE NOT EXISTS (SELECT 1 FROM history h WHERE h.game_id=a.game_id)
+                AND NOT EXISTS (SELECT 1 FROM telegram_invites i WHERE i.game_id=a.game_id AND i.status='cancelled')''').fetchall()
             chats = {}
             for chat in conn.execute('SELECT c.game_id,c.username,c.message,c.color,c.time,c.avatar FROM private_game_chat c JOIN active_games g ON g.game_id=c.game_id ORDER BY c.id').fetchall():
                 item = dict(chat)
@@ -868,15 +880,18 @@ def private_game_save(game_id, game):
                'started': bool(game.get('started') is not None), 'draw_offer': game.get('draw_offer'),
                'saved': bool(game.get('saved')), 'chat': game.get('chat', []), 'v7_series': game.get('v7_series')}
     with db_connect() as conn:
-        conn.execute('INSERT INTO private_game_state(game_id,invite_id,state_json,updated) VALUES(?,?,?,?) '
-                     'ON CONFLICT(game_id) DO UPDATE SET state_json=excluded.state_json,updated=excluded.updated',
-                     (game_id, game['private_invite_id'], json.dumps(payload), time.time()))
+        conn.execute('UPDATE private_game_state SET state_json=?,updated=? WHERE game_id=? AND invite_id=?',
+                     (json.dumps(payload), time.time(), game_id, game['private_invite_id']))
 
 
 def restore_private_games():
     try:
         with db_connect() as conn:
-            rows = conn.execute('SELECT game_id,state_json,invite_id FROM private_game_state').fetchall()
+            rows = conn.execute('''SELECT p.game_id,p.state_json,p.invite_id,
+                    (SELECT h.result FROM history h WHERE h.game_id=p.game_id LIMIT 1) AS history_result
+                    FROM private_game_state p
+                    WHERE NOT EXISTS (SELECT 1 FROM telegram_invites i
+                        WHERE i.invite_id=p.invite_id AND i.status='cancelled')''').fetchall()
             chats = {}
             for chat in conn.execute('SELECT c.game_id,c.username,c.message,c.color,c.time,c.avatar FROM private_game_chat c JOIN private_game_state g ON g.game_id=c.game_id ORDER BY c.id').fetchall():
                 item = dict(chat)
@@ -896,6 +911,10 @@ def restore_private_games():
                     'rated': bool(data.get('rated', True)), 'result': data.get('result'),
                     'private_invite_id': row['invite_id'], 'v7_series': data.get('v7_series')}
             if chats.get(row['game_id']): game['chat'] = chats[row['game_id']]
+            if row['history_result']:
+                # A pre-V7.2.1 stale private snapshot may predate its result.
+                game['result'] = row['history_result']
+                game['saved'] = True
             GAMES[row['game_id']] = game
     except Exception as exc:
         app.logger.error('Could not restore persistent private games (%s)', type(exc).__name__)
@@ -961,6 +980,13 @@ def game_for_player(token, active_only=True):
             if not active_only or (not game.get('result') and not game['board'].is_game_over()):
                 return game_id, game
     return None, None
+
+
+def resume_game_clock(game):
+    # Startup restores the last saved clocks, paused during server downtime.
+    # Resume them only when a player actually rejoins the active match.
+    if not game.get('result') and not game['board'].is_game_over() and game.get('started') is None:
+        game['started'] = time.monotonic()
 
 
 def player_color(game, token):
@@ -1274,11 +1300,11 @@ def start_game(token_a, token_b, prefs_a, prefs_b, sid_a, sid_b, private_invite_
                                (game_id, private_invite_id))
             if cur.rowcount != 1:
                 raise ValueError('challenge_already_started')
-            persist_game_snapshot(game_id, active_game_snapshot(game), connection=conn)
+            persist_game_snapshot(game_id, active_game_snapshot(game), connection=conn, create=True)
         GAMES[game_id] = game
     else:
+        save_active_game(game_id, game, create=True)
         GAMES[game_id] = game
-        save_active_game(game_id, game)
     v71_set_spectator(sid_a)
     v71_set_spectator(sid_b)
     join_room(game_id, sid=sid_a)
@@ -1415,6 +1441,7 @@ def register_player(data):
         requested_game_id = (data or {}).get('resume_game_id', '')
         game_id, game = game_for_player(token)
         if game_id:
+            resume_game_clock(game)
             join_room(game_id, sid=sid)
             emit('resume_game', game_payload(game_id, game, token))
             emit('chat_history', list(game['chat']))
@@ -1462,6 +1489,7 @@ def find_match(data=None):
         requested_game_id = data.get('resume_game_id', '')
         if game_id:
             if requested_game_id == game_id:
+                resume_game_clock(game)
                 join_room(game_id, sid=sid)
                 emit('resume_game', game_payload(game_id, game, token))
             else:
@@ -1485,8 +1513,12 @@ def join_game(data):
         token = SID_TOKENS.get(sid)
         game = GAMES.get(game_id)
         if not token or not game or token not in (game['white_token'], game['black_token']):
-            emit('error_message', {'message': 'Game not found for this player.'})
+            if token and not game:
+                emit('v71_resume_missing', {'game_id': game_id})
+            else:
+                emit('error_message', {'message': 'Game not found for this player.'})
             return
+        resume_game_clock(game)
         join_room(game_id)
         emit('game_state', game_payload(game_id, game, token))
         emit('chat_history', list(game['chat']))
@@ -1539,7 +1571,7 @@ def make_move(data):
 
 
 @secure_event('cancel_game')
-def cancel_game():
+def cancel_game(data=None):
     sid = request.sid
     with STATE_LOCK:
         token = SID_TOKENS.get(sid)
@@ -1547,17 +1579,41 @@ def cancel_game():
         if not game or game.get('result'):
             emit('action_error', {'action': 'cancel_game', 'message': 'No active game to cancel.'})
             return
+        requested = (data or {}).get('game_id')
+        if requested and requested != game_id:
+            emit('action_error', {'action': 'cancel_game', 'message': 'This game is no longer active.'})
+            return
         white_moves, black_moves = move_counts(game)
         if white_moves > 4 or black_moves > 4:
             emit('action_error', {'action': 'cancel_game', 'message': 'Cancellation is available only through each player’s first 4 moves.'})
             return
+        # Persist cancellation atomically BEFORE confirming it. Queued and
+        # concurrent writes use UPDATE, so neither snapshot can reappear.
+        try:
+            with db_connect() as conn:
+                conn.execute('DELETE FROM active_games WHERE game_id=?', (game_id,))
+                conn.execute('DELETE FROM private_game_state WHERE game_id=?', (game_id,))
+                if game.get('private_invite_id'):
+                    conn.execute("UPDATE telegram_invites SET status='cancelled' WHERE invite_id=? AND game_id=?",
+                                 (game['private_invite_id'], game_id))
+        except Exception:
+            app.logger.exception('Game cancellation storage failed')
+            emit('action_error', {'action': 'cancel_game', 'message': 'Could not save cancellation. Please retry.'})
+            return
         GAMES.pop(game_id, None)
-        delete_active_game(game_id)
+        REMATCH_REQUESTS.pop(game_id, None)
+        cancelled = {'game_id': game_id, 'message': 'Game cancelled by a player.'}
+        notified = []
         for player_token in (game['white_token'], game['black_token']):
             player_sid = SESSIONS.get(player_token)
             if player_sid:
-                socketio.emit('game_cancelled', {'game_id': game_id, 'message': 'Game cancelled by a player.'}, to=player_sid)
-        emit('action_confirmed', {'action': 'cancel_game', 'message': 'Game cancelled.'})
+                socketio.emit('game_cancelled', cancelled, to=player_sid)
+                notified.append(player_sid)
+                leave_room(game_id, sid=player_sid)
+        socketio.emit('game_cancelled', cancelled, to=game_id, skip_sid=notified or None)
+        emit('action_confirmed', {'action': 'cancel_game', 'game_id': game_id, 'message': 'Game cancelled.'})
+        if game.get('private_invite_id'):
+            _notify_invite_changed(game['private_invite_id'])
 
 
 @secure_event('resign')
@@ -2493,7 +2549,7 @@ def _challenge_response(invite_id, action, settings=None, socket_token=None, soc
                 view = _invite_view(invite, token, conn)
             else:
                 invite = invite_row(invite_id, conn)
-                if not invite or v7_invite_expired(invite):
+                if not invite or invite.get('status') == 'cancelled' or v7_invite_expired(invite):
                     return jsonify({'error': 'invitation_not_found_or_expired'}), 404
                 invite, changed = _claim_invite_in_transaction(conn, invite, token)
                 if action != 'read' and token not in (invite['owner_token'], invite.get('opponent_token')):
@@ -2615,12 +2671,14 @@ def start_private_invite(data):
     invite_id = (data or {}).get('invite_id')
     with STATE_LOCK:
         invite = invite_row(invite_id)
-        if not token or not invite or v7_invite_expired(invite) or token not in (invite['owner_token'], invite.get('opponent_token')):
+        if not token or not invite or invite.get('status') == 'cancelled' or v7_invite_expired(invite) or token not in (invite['owner_token'], invite.get('opponent_token')):
             emit('action_error', {'action': 'start_private_invite', 'message': 'You are not a player in this invitation.'})
             return
         if invite.get('game_id'):
             game = GAMES.get(invite['game_id'])
             if game:
+                if token in (game['white_token'], game['black_token']):
+                    resume_game_clock(game)
                 join_room(invite['game_id'])
                 emit('resume_game' if token in (game['white_token'], game['black_token']) else 'watch_game_data',
                      game_payload(invite['game_id'], game, token if token in (game['white_token'], game['black_token']) else None))
@@ -2665,7 +2723,7 @@ def join_private_invite(data):
     try:
         with db_connect() as conn:
             invite = invite_row(invite_id, conn)
-            if not invite or v7_invite_expired(invite):
+            if not invite or invite.get('status') == 'cancelled' or v7_invite_expired(invite):
                 emit('action_error', {'action': 'join_private_invite', 'message': 'Invitation unavailable.'})
                 return
             invite, changed = _claim_invite_in_transaction(conn, invite, token)
@@ -2686,6 +2744,11 @@ def join_private_invite(data):
         return
     join_room(game_id)
     if view['role'] == 'player':
+        with STATE_LOCK:
+            if GAMES.get(game_id) is not game:
+                emit('action_error', {'action': 'join_private_invite', 'message': 'Invitation unavailable.'})
+                return
+            resume_game_clock(game)
         v71_set_spectator(request.sid)
         emit('resume_game', game_payload(game_id, game, token))
     else:
