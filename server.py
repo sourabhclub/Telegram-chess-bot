@@ -16,6 +16,7 @@ from io import StringIO
 
 import chess
 import chess.pgn
+import fairplay
 from flask import Flask, Response, jsonify, request
 from flask_socketio import SocketIO, emit, join_room, leave_room
 
@@ -244,6 +245,27 @@ def v71_set_spectator(sid, game_id=None):
 
 GUEST_TOKEN_RE = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}')
 SESSION_TOKEN_RE = re.compile(r'(?:ts:)?[A-Za-z0-9_-]{43}')
+# One-use, process-local shortcut for freshly committed signed Telegram sessions.
+# Never accept an identity or profile from the client. Reconnect/expired cache -> DB.
+V76_AUTH_CACHE = {}
+V76_AUTH_LOCK = threading.Lock()
+def v76_auth_remember(session_token, token, expires, player):
+    now=time.monotonic()
+    with V76_AUTH_LOCK:
+        for key,entry in list(V76_AUTH_CACHE.items()):
+            if entry[0]<=now: V76_AUTH_CACHE.pop(key,None)
+        if len(V76_AUTH_CACHE)>=512:
+            return
+        V76_AUTH_CACHE[session_token]=(now+30,{'player_token':token,'expires':expires,
+          **{key:player[key] for key in ('username','rating','avatar','games','wins','losses','draws')}})
+
+def v76_auth_consume(session_token):
+    with V76_AUTH_LOCK:
+        entry=V76_AUTH_CACHE.pop(session_token,None)
+    if entry and entry[0]>time.monotonic() and entry[1]['expires']>time.time():
+        return entry[1]
+    return None
+
 EVENT_LIMITS = {'register_player': 12, 'game_chat': 24, 'set_profile': 8,
                 'create_lobby_game': 8, 'join_lobby_game': 20, 'get_history': 30,
                 'get_public_games': 30, 'get_history_game': 30, 'get_lobby_games': 60,
@@ -308,7 +330,7 @@ def secure_event(event):
             # Isolate expensive reads and registration from gameplay events.
             if event in ('register_player', 'get_history', 'get_history_game',
                          'get_public_games', 'get_current_games', 'get_profile',
-                         'watch_game', 'join_private_invite', 'start_private_invite', 'v6_profile_stats', 'v6_social_get', 'v6_social_action', 'v6_friend_challenge', 'v6_share_game', 'v7_invite_create', 'v71_profile', 'v71_owner_dashboard', 'v71_analysis_used', 'v71_card_link'):
+                         'watch_game', 'join_private_invite', 'start_private_invite', 'v6_profile_stats', 'v6_social_get', 'v6_social_action', 'v6_friend_challenge', 'v6_share_game', 'v7_invite_create', 'v71_profile', 'v71_owner_dashboard', 'v76_fairplay', 'v71_analysis_used', 'v71_card_link'):
                 if not SOCKET_READ_SLOTS.acquire(blocking=False):
                     abuse_notice('socket_read_capacity')
                     if event == 'register_player':
@@ -658,6 +680,7 @@ def init_db():
             if 'settings_setter' not in invite_columns:
                 conn.execute('ALTER TABLE telegram_invites ADD COLUMN settings_setter TEXT')
         v6_schema(conn, existing_columns if USE_POSTGRES else None)
+        fairplay.schema(conn)
         for statement in (
             'CREATE INDEX IF NOT EXISTS idx_history_white_id ON history(white_token,id)',
             'CREATE INDEX IF NOT EXISTS idx_history_black_id ON history(black_token,id)',
@@ -681,21 +704,22 @@ def safe_avatar(value):
     return ''
 
 
-def _upsert_telegram_player(conn, telegram_id, first_name='', avatar='', last_name=''):
+def _upsert_telegram_player(conn, telegram_id, first_name='', avatar='', last_name='', username=''):
     token = 'tg:' + str(telegram_id)
-    label = (' '.join(x for x in (str(first_name or '').strip(), str(last_name or '').strip()) if x) or ('Player-' + str(telegram_id)[-5:])).strip()[:32]
+    label = (' '.join(x for x in (str(first_name or '').strip(), str(last_name or '').strip()) if x) or str(username or '').strip())[:32]
+    label = label or None
     # Preserve rating, game counters and existing avatar when none is supplied.
     row = conn.execute(
         "INSERT INTO players(token,username,rating,avatar) VALUES(?,?,1200,?) "
-        "ON CONFLICT(token) DO UPDATE SET username=excluded.username, "
+        "ON CONFLICT(token) DO UPDATE SET username=CASE WHEN excluded.username=? THEN players.username ELSE excluded.username END, "
         "avatar=CASE WHEN excluded.avatar != '' THEN excluded.avatar ELSE players.avatar END "
-        "RETURNING *", (token, label, safe_avatar(avatar))).fetchone()
+        "RETURNING *", (token, label or "Telegram player", safe_avatar(avatar), "Telegram player")).fetchone()
     return token, dict(row)
 
 
 def ensure_telegram_player(telegram_id, username='', first_name='', avatar='', last_name=''):
     with db_connect() as conn:
-        token, _ = _upsert_telegram_player(conn, telegram_id, first_name, avatar, last_name)
+        token, _ = _upsert_telegram_player(conn, telegram_id, first_name, avatar, last_name, username)
     with PLAYER_CACHE_LOCK:
         PLAYER_CACHE.pop(token, None)
     return token
@@ -735,7 +759,7 @@ def save_active_game(game_id, game, create=False):
         'created_at': game.get('created_at', time.time()), 'result': game.get('result'),
         'draw_offer': game.get('draw_offer'), 'saved': bool(game.get('saved')),
         'chat': game.get('chat', []), 'private_invite_id': game.get('private_invite_id'), 'v7_series': game.get('v7_series'),
-        'revision': game.get('revision', len(game['board'].move_stack)), 'move_clocks': game.get('move_clocks', [])
+        'revision': game.get('revision', len(game['board'].move_stack)), 'move_clocks': game.get('move_clocks', []), 'fairplay_times': game.get('fairplay_times', [])
     }
     with db_connect() as conn:
         if create:
@@ -772,6 +796,7 @@ def active_game_snapshot(game):
         'started': game.get('started') is not None,
         'revision': game.get('revision', len(board.move_stack)),
         'move_clocks': [list(pair) for pair in game.get('move_clocks', [])],
+        'fairplay_times': list(game.get('fairplay_times', [])),
     }
 
 
@@ -804,7 +829,7 @@ def persist_game_snapshot(game_id, snapshot, connection=None, create=False):
                 'saved': snapshot['saved'],
                 'chat': snapshot['chat'],
                 'v7_series': snapshot.get('v7_series'),
-                'revision': snapshot.get('revision', len(snapshot['moves'])), 'move_clocks': snapshot.get('move_clocks', []),
+                'revision': snapshot.get('revision', len(snapshot['moves'])), 'move_clocks': snapshot.get('move_clocks', []), 'fairplay_times': snapshot.get('fairplay_times', []),
             }
             if create:
                 conn.execute('INSERT INTO private_game_state(game_id,invite_id,state_json,updated) VALUES(?,?,?,?)',
@@ -862,11 +887,11 @@ def restore_active_games():
                 'chat': data.get('chat', []), 'draw_offer': data.get('draw_offer'),
                 'saved': bool(data.get('saved')), 'rated': bool(data.get('rated', True)),
                 'result': data.get('result'), 'private_invite_id': data.get('private_invite_id'), 'v7_series': data.get('v7_series'),
-                'revision': max(len(board.move_stack), int(data.get('revision', len(board.move_stack)))), 'move_clocks': data.get('move_clocks', [])
+                'revision': max(len(board.move_stack), int(data.get('revision', len(board.move_stack)))), 'move_clocks': data.get('move_clocks', []), 'fairplay_times': data.get('fairplay_times', [])
             }
             if game.get('private_invite_id'):
                 if chats.get(row['game_id']):
-                    game['chat'] = chats[row['game_id']]
+                    game['chat'] = chats[row['game_id']][-200:]
             GAMES[row['game_id']] = game
     except Exception as exc:
         app.logger.error('Could not restore persistent active games (%s)', type(exc).__name__)
@@ -884,7 +909,7 @@ def private_game_save(game_id, game):
                'created_at': game.get('created_at', time.time()), 'result': game.get('result'),
                'started': bool(game.get('started') is not None), 'draw_offer': game.get('draw_offer'),
                'saved': bool(game.get('saved')), 'chat': game.get('chat', []), 'v7_series': game.get('v7_series'),
-               'revision': game.get('revision', len(game['board'].move_stack)), 'move_clocks': game.get('move_clocks', [])}
+               'revision': game.get('revision', len(game['board'].move_stack)), 'move_clocks': game.get('move_clocks', []), 'fairplay_times': game.get('fairplay_times', [])}
     with db_connect() as conn:
         conn.execute('UPDATE private_game_state SET state_json=?,updated=? WHERE game_id=? AND invite_id=?',
                      (json.dumps(payload), time.time(), game_id, game['private_invite_id']))
@@ -916,8 +941,8 @@ def restore_private_games():
                     'chat': data.get('chat', []), 'draw_offer': data.get('draw_offer'), 'saved': bool(data.get('saved')),
                     'rated': bool(data.get('rated', True)), 'result': data.get('result'),
                     'private_invite_id': row['invite_id'], 'v7_series': data.get('v7_series'),
-                    'revision': max(len(board.move_stack), int(data.get('revision', len(board.move_stack)))), 'move_clocks': data.get('move_clocks', [])}
-            if chats.get(row['game_id']): game['chat'] = chats[row['game_id']]
+                    'revision': max(len(board.move_stack), int(data.get('revision', len(board.move_stack)))), 'move_clocks': data.get('move_clocks', []), 'fairplay_times': data.get('fairplay_times', [])}
+            if chats.get(row['game_id']): game['chat'] = chats[row['game_id']][-200:]
             if row['history_result']:
                 # A pre-V7.2.1 stale private snapshot may predate its result.
                 game['result'] = row['history_result']
@@ -994,6 +1019,7 @@ def resume_game_clock(game):
     # Resume them only when a player actually rejoins the active match.
     if not game.get('result') and not game['board'].is_game_over() and game.get('started') is None:
         game['started'] = time.monotonic()
+        game['_fairplay_skip_next_time']=True
 
 
 def player_color(game, token):
@@ -1197,6 +1223,14 @@ def finish_game(game_id, game, result):
                               game.get('created_at', time.time()), game['board'].fen(),
                               white_player['rating'] + delta, black_player['rating'] - delta,
                               int(bool(game.get('rated', True)))) )
+                conn.execute('SAVEPOINT fairplay_enqueue')
+                try:
+                    fairplay.enqueue(conn,game_id,game,white_player['rating'],black_player['rating'],v71_is_owner)
+                except Exception:
+                    conn.execute('ROLLBACK TO SAVEPOINT fairplay_enqueue')
+                    app.logger.warning('Fair Play queue unavailable; game history retained')
+                finally:
+                    conn.execute('RELEASE SAVEPOINT fairplay_enqueue')
             else:
                 delta = 0
 
@@ -1425,11 +1459,13 @@ def register_player(data):
     try:
         tg_session = None
         if SESSION_TOKEN_RE.fullmatch(token):
-            with db_connect() as conn:
-                tg_session = conn.execute(
-                    'SELECT s.player_token,s.expires,p.username,p.rating,p.avatar,p.games,p.wins,p.losses,p.draws '
-                    'FROM telegram_sessions s JOIN players p ON p.token=s.player_token '
-                    'WHERE s.session_token=? AND s.expires>?', (token, time.time())).fetchone()
+            tg_session=v76_auth_consume(token)
+            if tg_session is None:
+                with db_connect() as conn:
+                    tg_session = conn.execute(
+                        'SELECT s.player_token,s.expires,p.username,p.rating,p.avatar,p.games,p.wins,p.losses,p.draws '
+                        'FROM telegram_sessions s JOIN players p ON p.token=s.player_token '
+                        'WHERE s.session_token=? AND s.expires>?', (token, time.time())).fetchone()
         if tg_session:
             token = tg_session['player_token']
             expires = float(tg_session['expires'])
@@ -1447,6 +1483,7 @@ def register_player(data):
         return
     sid = request.sid
     app.logger.info('Player registration storage completed in %.3fs', time.monotonic() - started)
+    v76_ensure_fairplay_worker()
     with STATE_LOCK:
         if sid in SID_TOKENS:
             emit('error_message', {'message': 'Session already registered.'})
@@ -1587,6 +1624,13 @@ def make_move(data):
             # Existing pre-V7.5 games cannot restore clocks for old moves.
             if len(clocks) == len(board.move_stack):
                 clocks.append([white_time, black_time])
+        times=game.setdefault('fairplay_times',[])
+        if len(times)==len(board.move_stack) and len(times)<fairplay.MAX_PLIES:
+            # Missing / resumed positions and exempt owner move timings are never inferred.
+            elapsed=None
+            if not game.pop('_fairplay_skip_next_time',False) and not v71_is_owner(token) and game.get('started') is not None:
+                elapsed=max(0.0,game[side+'_time']-(white_time if side=='white' else black_time))
+            times.append(round(elapsed,3) if elapsed is not None else None)
         game['revision'] = game.get('revision', len(board.move_stack)) + 1
         game['white_time'], game['black_time'] = white_time, black_time
         if side == 'white': game['white_time'] += game['increment']
@@ -1689,6 +1733,7 @@ def v75_takeback_response(data):
         del clocks[-plies:]
         game['white_time'], game['black_time'] = float(white), float(black)
         game['started'] = time.monotonic()
+        game['fairplay_times'] = game.get('fairplay_times', [])[:len(board.move_stack)]
         game['revision'] = revision + 1
         game.pop('takeback_offer', None)
         if game.get('draw_offer'):
@@ -1847,14 +1892,18 @@ def game_chat(data):
                 return {'ok': False, 'message': 'Game chat is unavailable.'}
             if not token:
                 return {'ok': False, 'message': 'Reconnect to chat.'}
-            if token not in (game['white_token'], game['black_token']):
-                invite = invite_row(game.get('private_invite_id', '')) if game.get('private_invite_id') else None
-                if not invite or invite.get('status') not in ('started', 'finished') or game_id not in socketio.server.rooms(sid, namespace='/'):
+            color = player_color(game, token)
+            if color is None:
+                if V71_VIEWERS.get(sid) != game_id or game_id not in socketio.server.rooms(sid, namespace='/'):
                     return {'ok': False, 'message': 'Spectator chat is unavailable.'}
+                color = 'spectator'
+            if not rate_allowed(('chat-user',token),12,30):
+                return {'ok':False,'message':'Please wait before sending another message.'}
             player = get_player(token)
             entry = {'username': player['username'], 'avatar': player.get('avatar', ''), 'message': message,
-                     'color': player_color(game, token), 'time': time.time()}
+                     'color': color, 'time': time.time()}
             game['chat'].append(entry)
+            game['chat'] = game['chat'][-200:]
             private_invite_id = game.get('private_invite_id')
 
         # Persist outside STATE_LOCK so a database round-trip cannot block moves,
@@ -1863,9 +1912,9 @@ def game_chat(data):
             with db_connect() as conn:
                 conn.execute('INSERT INTO private_game_chat(game_id,username,message,color,time,avatar) VALUES(?,?,?,?,?,?)',
                              (game_id, entry['username'], message, entry['color'], entry['time'], entry['avatar']))
-            private_game_save(game_id, game)
-        else:
-            save_active_game(game_id, game)
+        with STATE_LOCK:
+            if GAMES.get(game_id) is game and not game.get('result'):
+                PERSIST_QUEUE.put((game_id,active_game_snapshot(game)))
 
         socketio.emit('chat_message', {**entry, 'game_id': game_id}, to=game_id, skip_sid=sid)
         return {'ok': True, 'message': 'Message delivered.', 'entry': entry}
@@ -2015,6 +2064,7 @@ def watch_game(data):
         payload=game_payload(game_id,game)
         payload['spectator']=True
         emit('watch_game_data',payload)
+        emit('chat_history',list(game.get('chat',[]))[-200:])
 
 
 @secure_event('create_lobby_game')
@@ -2195,6 +2245,51 @@ def disconnect(reason=None):
 
 socketio.start_background_task(timer_worker)
 socketio.start_background_task(persistence_worker)
+
+def v76_fairplay_idle():
+    with STATE_LOCK:
+        return not any(not g.get('result') and not g['board'].is_game_over() for g in GAMES.values())
+
+def v76_fairplay_worker():
+    command=fairplay.engine_command()
+    if not command or os.environ.get('ARENA_FAIRPLAY_ENABLED','1')=='0':
+        app.logger.warning('Fair Play screening queued; configure local UCI engine to process')
+        return
+    while True:
+        try:
+            if not v76_fairplay_idle():
+                socketio.sleep(3)
+                continue
+            with db_connect() as conn:
+                row=fairplay.claim(conn,v71_is_owner)
+            if not row:
+                socketio.sleep(25)
+                continue
+            try:
+                metrics=fairplay.scan(row,command,v76_fairplay_idle)
+                with db_connect() as conn:
+                    fairplay.save(conn,row,fairplay.longitudinal(conn,row,metrics))
+            except InterruptedError:
+                # Defer if a game began; don't exhaust retries due to legitimate gameplay.
+                with db_connect() as conn:
+                    conn.execute("UPDATE arena_fairplay_jobs SET status='pending',attempts=attempts-1,lease_until=? WHERE game_id=? AND player_token=? AND status='running' AND attempts=?",
+                                 (time.time()+30,row['game_id'],row['player_token'],row['attempts']))
+            except Exception:
+                with db_connect() as conn:
+                    fairplay.save(conn,row,{'summary':'Engine screening unavailable; retry queued.'},error=True)
+                app.logger.warning('Fair Play engine screening failed')
+        except Exception:
+            app.logger.warning('Fair Play worker unavailable; retrying')
+            socketio.sleep(10)
+
+V76_WORKER_LOCK=threading.Lock()
+V76_WORKER_STARTED=False
+def v76_ensure_fairplay_worker():
+    global V76_WORKER_STARTED
+    with V76_WORKER_LOCK:
+        if V76_WORKER_STARTED:return
+        V76_WORKER_STARTED=True
+        socketio.start_background_task(v76_fairplay_worker)
 
 @secure_event('v6_profile_stats')
 def v6_profile_stats():
@@ -2442,6 +2537,30 @@ def v71_owner_dashboard(data):
             'analysis_users':[r['username'] for r in names[:50]],'more':len(names)>50,'offset':offset}
 
 
+@secure_event('v76_fairplay')
+def v76_fairplay(data):
+    if not v71_is_owner(SID_TOKENS.get(request.sid)):
+        return {'ok':False,'message':'Founder access required.'}
+    if not rate_allowed(('fairplay-dashboard',SID_TOKENS.get(request.sid)),15):
+        return {'ok':False,'message':'Try again shortly.'}
+    offset=data.get('offset',0)
+    if type(offset) is not int or not 0<=offset<=100000:
+        return {'ok':False,'message':'Invalid page.'}
+    with db_connect() as conn:
+        counts={r['status']:r['n'] for r in conn.execute('SELECT status,COUNT(*) AS n FROM arena_fairplay_jobs GROUP BY status').fetchall()}
+        rows=conn.execute('''SELECT j.game_id,j.player_token,j.control,j.status,j.metrics_json,p.username FROM arena_fairplay_jobs j
+            JOIN players p ON p.token=j.player_token WHERE j.status IN ('review','screened','insufficient')
+            ORDER BY CASE WHEN j.status='review' THEN 0 ELSE 1 END,j.created DESC LIMIT 21 OFFSET ?''',(offset,)).fetchall()
+    cases=[]
+    for r in rows[:20]:
+        if v71_is_owner(r['player_token']): continue
+        m=json.loads(r['metrics_json'] or '{}')
+        cases.append({'game_id':r['game_id'],'name':r['username'],'control':r['control'],'status':r['status'],
+                      'positions':m.get('positions',0),'matches':m.get('matches',0),'coverage':m.get('coverage',0),'summary':m.get('summary','')})
+    return {'ok':True,'engine':bool(fairplay.engine_command()) and os.environ.get('ARENA_FAIRPLAY_ENABLED','1')!='0',
+            'pending':counts.get('pending',0)+counts.get('running',0),'screened':counts.get('screened',0),
+            'review':counts.get('review',0),'insufficient':counts.get('insufficient',0),'errors':counts.get('error',0),'cases':cases,'more':len(rows)>20}
+
 V71_CARD_LOCK=threading.Lock()
 V71_CARDS={}
 V71_CARD_LIMIT=32
@@ -2536,15 +2655,16 @@ def telegram_auth():
         if not rate_allowed(('telegram-login', user['id']), 12):
             return jsonify({'error': 'rate_limited'}), 429, {'Retry-After': '60'}
         session_token = 'ts:' + secrets.token_urlsafe(32)
+        session_expires=time.time()+86400
         invite_id = body.get('invite_id', '')
         invite = None
         view = None
         invite_error = None
         claimed = False
         with db_connect() as conn:
-            token, player = _upsert_telegram_player(conn, user['id'], user.get('first_name', ''), user.get('photo_url', ''), user.get('last_name', ''))
+            token, player = _upsert_telegram_player(conn, user['id'], user.get('first_name', ''), user.get('photo_url', ''), user.get('last_name', ''), user.get('username', ''))
             conn.execute('INSERT INTO telegram_sessions(session_token,player_token,expires) VALUES(?,?,?)',
-                         (session_token, token, time.time() + 86400))
+                         (session_token, token, session_expires))
             if isinstance(invite_id, str) and re.fullmatch(r'[A-Za-z0-9_-]{16}', invite_id) and rate_allowed(('invite-read', token), 45):
                 # An unavailable challenge must not prevent a valid sign-in.
                 conn.execute('SAVEPOINT arena_launch_invite')
@@ -2562,6 +2682,7 @@ def telegram_auth():
                     app.logger.info('Initial challenge lookup unavailable; continuing login')
                 finally:
                     conn.execute('RELEASE SAVEPOINT arena_launch_invite')
+        v76_auth_remember(session_token,token,session_expires,player)
         if claimed:
             try:
                 v72_publish_invite_state(invite, view)
@@ -2571,6 +2692,7 @@ def telegram_auth():
             PLAYER_CACHE.pop(token, None)
         profile = {key: player[key] for key in ('username', 'rating', 'avatar', 'games', 'wins', 'losses', 'draws')}
         profile['avatar'] = safe_avatar(profile['avatar'])
+        profile['founder']=v71_is_owner(token)
         response = {'player_token': session_token, 'profile': profile, 'telegram_id': user['id']}
         if view is not None:
             response['invite_state'] = view
@@ -2950,15 +3072,15 @@ def create_telegram_invite_for_user(telegram_user_id, username='', first_name=''
     with db_connect() as conn:
         if USE_POSTGRES:
             token = 'tg:' + str(telegram_user_id)
-            label = (' '.join(x for x in (str(first_name or '').strip(), str(last_name or '').strip()) if x) or ('Player-' + str(telegram_user_id)[-5:])).strip()[:32]
+            label = (' '.join(x for x in (str(first_name or '').strip(), str(last_name or '').strip()) if x) or str(username or '').strip() or 'Telegram player')[:32]
             conn.execute('''WITH player_ready AS (
                 INSERT INTO players(token,username,rating,avatar) VALUES(?,?,1200,'')
-                ON CONFLICT(token) DO UPDATE SET username=excluded.username RETURNING token
+                ON CONFLICT(token) DO UPDATE SET username=CASE WHEN excluded.username='Telegram player' THEN players.username ELSE excluded.username END RETURNING token
                 )
                 INSERT INTO telegram_invites(invite_id,owner_token,created)
                 SELECT ?,token,? FROM player_ready''', (token,label,invite_id,time.time()))
         else:
-            token, _ = _upsert_telegram_player(conn, telegram_user_id, first_name, '', last_name)
+            token, _ = _upsert_telegram_player(conn, telegram_user_id, first_name, '', last_name, username)
             conn.execute('INSERT INTO telegram_invites(invite_id,owner_token,created) VALUES(?,?,?)',
                          (invite_id, token, time.time()))
     with PLAYER_CACHE_LOCK:
