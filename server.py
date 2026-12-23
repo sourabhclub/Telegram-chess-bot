@@ -3274,10 +3274,16 @@ def v77_share_live(data):
     if not isinstance(gid,str) or len(gid)>40:return {'ok':False}
     with STATE_LOCK:
         g=GAMES.get(gid)
-        if not g or (token not in (g['white_token'],g['black_token']) and V71_VIEWERS.get(sid)!=gid):return {'ok':False,'message':'Game unavailable.'}
-        # Existing invitation is already a possession-based spectator link; never list it publicly.
-        if g.get('private_invite_id'):return {'ok':True,'invite_id':g['private_invite_id']}
-    with db_connect() as conn:code=arena_v77.live_code(conn,gid)
+        if g and g.get('private_invite_id'):
+            if token not in (g['white_token'],g['black_token']) and V71_VIEWERS.get(sid)!=gid:
+                return {'ok':False,'message':'Game unavailable.'}
+            return {'ok':True,'invite_id':g['private_invite_id']}
+        public_live=bool(g and not g.get('result') and not g['board'].is_game_over())
+    with db_connect() as conn:
+        if not public_live:
+            row=conn.execute('SELECT game_id FROM history h WHERE game_id=? AND NOT EXISTS (SELECT 1 FROM telegram_invites i WHERE i.game_id=h.game_id)',(gid,)).fetchone()
+            if not row:return {'ok':False,'message':'Game unavailable.'}
+        code=arena_v77.live_code(conn,gid)
     return {'ok':True,'code':code}
 
 @secure_event('v77_open_live')
