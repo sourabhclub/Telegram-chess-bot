@@ -79,7 +79,7 @@ def longitudinal(conn,row,metrics):
     for r in recent:
         try:
             m=json.loads(r['metrics_json'])
-            if m.get('version')==VERSION and m.get('positions',0)>=MIN_POSITIONS and m.get('coverage',0)>=.7:
+            if m.get('version')==VERSION and m.get('search_ms',400)==metrics.get('search_ms',400) and m.get('positions',0)>=MIN_POSITIONS and m.get('coverage',0)>=.7:
                 prior.append(m)
         except (TypeError,ValueError):pass
     if len(prior)>=5 and metrics.get('coverage',0)>=.7 and metrics.get('positions',0)>=MIN_POSITIONS:
@@ -121,7 +121,8 @@ def summarize(observations):
 
 class UCIEngine:
     """Independent local engine transport. No network, no client-controlled command."""
-    def __init__(self,command):
+    def __init__(self,command,move_seconds=MOVE_SECONDS):
+        self.move_seconds=move_seconds
         # Lower the engine process OS priority where supported; never change the web process.
         if os.name=='posix' and shutil.which('nice'):
             command=[shutil.which('nice'),'-n','10',*command]
@@ -156,7 +157,7 @@ class UCIEngine:
         self.send('setoption name MultiPV value '+str(multi))
         self.send('isready');self.wait('readyok',8)
         self.send('position '+position)
-        self.send('go movetime '+str(round(MOVE_SECONDS*1000))+(' searchmoves '+played if played else ''))
+        self.send('go movetime '+str(round(self.move_seconds*1000))+(' searchmoves '+played if played else ''))
         depths={};deadline=time.monotonic()+10
         while True:
             line=self.line(deadline)
@@ -188,9 +189,9 @@ class UCIEngine:
             try:pipe.close()
             except Exception:pass
 
-def scan_positions(positions,command,idle=lambda:True):
+def scan_positions(positions,command,idle=lambda:True,move_seconds=MOVE_SECONDS):
     obs=[]
-    engine=UCIEngine(command)
+    engine=UCIEngine(command,move_seconds)
     try:
         for pos in positions:
             end=time.monotonic()+25
@@ -211,7 +212,9 @@ def scan_positions(positions,command,idle=lambda:True):
             else:loss=max(0,min(2000,best['score']-played['score']))
             obs.append({'ply':pos['ply'],'match':pos['played']==best['move'],
                         'gap':max(0,best['score']-second['score']),'loss':loss,
-                        'choices':len(pos['legal']),'seconds':pos.get('seconds')})
+                        'choices':len(pos['legal']),'seconds':pos.get('seconds'),
+                        'played':pos['played'],'best':best['move'],'alternative':second['move'],
+                        'best_cp':best['score'],'played_cp':played['score'],'depth':best['depth']})
     finally:engine.close()
     return obs
 
@@ -235,8 +238,14 @@ def scan(row,command,idle=lambda:True):
                               'legal':{m.uci() for m in board.legal_moves},'played':move.uci(),
                               'seconds':timings[ply] if ply<len(timings) else None})
         board.push(move);history.append(move.uci())
-    obs=scan_positions(positions,command,idle) if positions else []
+    prior=json.loads(row.get('metrics_json') or '{}')
+    budget=.85 if prior.get('deep_requested') is True else MOVE_SECONDS
+    obs=scan_positions(positions,command,idle,budget) if positions else []
     metrics=summarize(obs)
+    metrics['evidence']=obs
+    metrics['search_ms']=round(budget*1000)
+    metrics['top2_matches']=sum(x['played'] in (x['best'],x['alternative']) for x in obs)
+    metrics['median_cp_loss']=round(statistics.median([x['loss'] for x in obs]),1) if obs else None
     metrics['rating']=row['rating']
     metrics['control']=row['control']
     metrics['eligible_positions']=len(positions)
@@ -247,7 +256,7 @@ def scan(row,command,idle=lambda:True):
     # Optional owner-supplied reference generated from vetted disjoint human samples.
     # No claimed population rarity without real reference data.
     ref_path=os.environ.get('ARENA_FAIRPLAY_REFERENCE','').strip()
-    if ref_path:
+    if ref_path and budget==MOVE_SECONDS:
         try:
             from fairplay_benchmark import assess
             path=Path(ref_path)

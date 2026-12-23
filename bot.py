@@ -252,27 +252,31 @@ async def inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 
 
 async def chosen_inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Upgrade a selected animated invitation once; never retry rejected media."""
+    """Remember only the selected card; animation remains best effort."""
     import re
-    chosen = update.chosen_inline_result
-    if not chosen or not chosen.inline_message_id or not re.fullmatch(r"A[A-Za-z0-9_-]{16}", chosen.result_id):
-        return
-    invite_id = chosen.result_id[1:]
+    chosen=update.chosen_inline_result
+    if not chosen or not chosen.inline_message_id or not re.fullmatch(r"[AC][A-Za-z0-9_-]{16}",chosen.result_id):return
+    invite_id=chosen.result_id[1:]
     try:
         from server import invite_row, v7_invite_expired
-        row = await asyncio.to_thread(invite_row, invite_id)
-        if not row or row["owner_token"] != "tg:" + str(chosen.from_user.id) or row["status"] != "waiting" or v7_invite_expired(row):
-            return
-        await context.bot.edit_message_media(
-            inline_message_id=chosen.inline_message_id,
-            media=InputMediaAnimation(media=INVITE_ASSETS + "chess_challenge.mp4",
-                                      caption=INVITE_CAPTION, parse_mode="Markdown"),
-            reply_markup=inline_invite_keyboard(invite_id),
-        )
+        row=await asyncio.to_thread(invite_row,invite_id)
+        if not row or row['owner_token']!='tg:'+str(chosen.from_user.id) or row['status']!='waiting' or v7_invite_expired(row):return
+        animated=False
+        if chosen.result_id[0]=='A':
+            try:
+                await context.bot.edit_message_media(inline_message_id=chosen.inline_message_id,
+                    media=InputMediaAnimation(media=INVITE_ASSETS+"chess_challenge.mp4",caption=INVITE_CAPTION,parse_mode="Markdown"),
+                    reply_markup=inline_invite_keyboard(invite_id))
+                animated=True
+            except Exception as exc:
+                logger.info("Animated invitation left as text (%s)",type(exc).__name__)
+        try:
+            from server import v77_remember_inline
+            await asyncio.to_thread(v77_remember_inline,invite_id,chosen.inline_message_id,animated)
+        except Exception as exc:
+            logger.info("Smart card registration unavailable (%s)",type(exc).__name__)
     except Exception as exc:
-        # No retries or alternatives to evade chat restrictions. The original
-        # playable text invitation remains usable even when animation is rejected.
-        logger.info("Animated invitation left as text (%s)", type(exc).__name__)
+        logger.info("Inline invitation unavailable (%s)",type(exc).__name__)
 
 
 async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -291,8 +295,74 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> N
     logger.error("Unhandled Telegram bot error (%s)", type(context.error).__name__)
 
 
+def v77_card_fields(row):
+    status=row['status']
+    a=row['white_name'] or row['owner_name'] or 'Player'
+    b=row['black_name'] or row['opponent_name'] or 'Player'
+    if status=='cancelled':
+        caption='♟ CHESS ARENA\nChallenge cancelled.'
+        keyboard=None
+    else:
+        caption='♟ CHESS ARENA\n'+a+' vs '+b+'\n'+('Live match' if status=='started' else 'Result · '+row['result'])
+        keyboard=InlineKeyboardMarkup([[InlineKeyboardButton('▶ Watch Match' if status=='started' else '▶ Open Replay',url=f"https://t.me/{BOT_USERNAME}?startapp=invite_{row['invite_id']}")]])
+    return caption,keyboard
+
+
+async def v77_card_worker(application):
+    """Poll only changed selected invitations, never the move path."""
+    import time
+    from server import db_connect
+    def pending():
+        with db_connect() as conn:
+            rows=conn.execute("""SELECT a.invite_id,a.inline_id,a.animated,a.stage,i.status,i.settings_json,
+              po.username AS owner_name,pp.username AS opponent_name,h.white_name,h.black_name,h.result
+              FROM arena_v77_inline a JOIN telegram_invites i ON i.invite_id=a.invite_id
+              LEFT JOIN players po ON po.token=i.owner_token LEFT JOIN players pp ON pp.token=i.opponent_token
+              LEFT JOIN history h ON h.game_id=i.game_id
+              WHERE i.status IN ('started','finished','cancelled') AND a.stage<>i.status
+                AND a.stage<>'unavailable' ORDER BY a.updated LIMIT 12""").fetchall()
+            return [dict(r) for r in rows]
+    def mark(row,stage):
+        with db_connect() as conn:
+            conn.execute('UPDATE arena_v77_inline SET stage=?,updated=? WHERE invite_id=? AND stage=?',(stage,time.time(),row['invite_id'],row['stage']))
+    while True:
+        try:
+            rows=await asyncio.to_thread(pending)
+            for row in rows:
+                status=row['status']
+                if status=='finished' and not row['result']:continue
+                caption,keyboard=v77_card_fields(row)
+                try:
+                    if row['animated']:
+                        await application.bot.edit_message_caption(inline_message_id=row['inline_id'],caption=caption,reply_markup=keyboard)
+                    else:
+                        await application.bot.edit_message_text(inline_message_id=row['inline_id'],text=caption,reply_markup=keyboard,link_preview_options=LinkPreviewOptions(is_disabled=True))
+                    await asyncio.to_thread(mark,row,status)
+                except Exception as exc:
+                    # Telegram can reject expired/deleted/permission-limited inline cards.
+                    # Do not retry forbidden edits; use original playable invitation link.
+                    logger.info("Smart card edit not applied (%s)",type(exc).__name__)
+                    await asyncio.to_thread(mark,row,'unavailable')
+                await asyncio.sleep(.2)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.info("Smart card check deferred (%s)",type(exc).__name__)
+        await asyncio.sleep(12)
+
+async def v77_card_start(application):
+    application.bot_data['v77_card_task']=asyncio.create_task(v77_card_worker(application))
+
+async def v77_card_stop(application):
+    task=application.bot_data.pop('v77_card_task',None)
+    if task:
+        task.cancel()
+        try:await task
+        except asyncio.CancelledError:pass
+
+
 def build_application() -> Application:
-    application = Application.builder().token(BOT_TOKEN).build()
+    application = Application.builder().token(BOT_TOKEN).post_init(v77_card_start).post_shutdown(v77_card_stop).build()
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("help", help_command))
     application.add_handler(CommandHandler("play", play))
