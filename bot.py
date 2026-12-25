@@ -20,6 +20,8 @@ from telegram import (
     Update,
     WebAppInfo,
 )
+from telegram.error import NetworkError, RetryAfter, Forbidden, BadRequest
+
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -342,7 +344,16 @@ async def v77_card_worker(application):
                     # Telegram can reject expired/deleted/permission-limited inline cards.
                     # Do not retry forbidden edits; use original playable invitation link.
                     logger.info("Smart card edit not applied (%s)",type(exc).__name__)
-                    await asyncio.to_thread(mark,row,'unavailable')
+                    if isinstance(exc, RetryAfter):
+                        delay = exc.retry_after
+                        await asyncio.sleep(min(60, max(1, delay.total_seconds() if hasattr(delay, 'total_seconds') else float(delay))))
+                        break
+                    elif isinstance(exc, (Forbidden, BadRequest)) and not isinstance(exc, NetworkError):
+                        if 'message is not modified' in str(exc).lower():
+                            await asyncio.to_thread(mark,row,status)
+                        else:
+                            await asyncio.to_thread(mark,row,'unavailable')
+                    # Transient failures remain pending for the next poll.
                 await asyncio.sleep(.2)
         except asyncio.CancelledError:
             raise
