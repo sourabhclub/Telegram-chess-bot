@@ -748,7 +748,7 @@ def invite_row(invite_id, conn=None):
     if conn is None:
         with db_connect() as connection:
             return invite_row(invite_id, connection)
-    row = conn.execute('SELECT i.*,p.username AS setter_username FROM telegram_invites i LEFT JOIN players p ON p.token=i.settings_setter WHERE i.invite_id=?', (invite_id,)).fetchone()
+    row = conn.execute('SELECT i.*,p.username AS setter_username,o.username AS owner_username FROM telegram_invites i LEFT JOIN players p ON p.token=i.settings_setter LEFT JOIN players o ON o.token=i.owner_token WHERE i.invite_id=?', (invite_id,)).fetchone()
     return dict(row) if row else None
 
 
@@ -2791,7 +2791,12 @@ def _invite_view(invite, token, conn):
         name = setter['username'] if setter else None
     setter_profile = {'username': name} if name is not None else None
     role = 'player' if is_owner or is_opponent else 'spectator'
+    owner_name = invite.get('owner_username')
+    if 'owner_username' not in invite:
+        owner = conn.execute('SELECT username FROM players WHERE token=?', (invite['owner_token'],)).fetchone()
+        owner_name = owner['username'] if owner else None
     return {'invite_id': invite['invite_id'], 'status': invite['status'], 'role': role,
+            'owner_username': owner_name,
             'is_owner': is_owner, 'is_opponent': is_opponent, 'settings_locked': bool(settings),
             'settings': settings, 'settings_setter': setter_profile, 'owner_ready': bool(invite['owner_ready']),
             'opponent_ready': bool(invite['opponent_ready']), 'opponent_joined': bool(invite.get('opponent_token')),
