@@ -14,7 +14,7 @@ from urllib.parse import quote
 from telegram import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
-    InlineQueryResultArticle,
+    InlineQueryResultPhoto,
     InputTextMessageContent,
     InputMediaPhoto,
     LinkPreviewOptions,
@@ -236,7 +236,7 @@ def inline_invite_keyboard(invite_id):
 
 
 async def inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Keep the proven single-tap article result; not a gallery or GIF picker."""
+    """Send an actual photo, not an article with a thumbnail."""
     query = update.inline_query
     try:
         from server import create_telegram_invite_for_user
@@ -244,15 +244,14 @@ async def inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         invite_id = await asyncio.to_thread(
             create_telegram_invite_for_user, user.id, user.username or "",
             user.first_name or "", user.last_name or "")
-        result = InlineQueryResultArticle(
-            id="S" + invite_id,
-            title="♟ Chess Challenge",
-            description="Play a match on Chess Arena",
+        result = InlineQueryResultPhoto(
+            id="P" + invite_id,
+            photo_url=card_image("inline"),
             thumbnail_url=card_image("inline"),
-            input_message_content=InputTextMessageContent(
-                "♟ CHESS ARENA — Chess Challenge\n"
+            title="Chess Challenge",
+            description="Play a match on Chess Arena",
+            caption="♟ CHESS ARENA — Chess Challenge\n"
                 + card_name(user.full_name) + "\nTime control: not set",
-                link_preview_options=LinkPreviewOptions(is_disabled=True)),
             reply_markup=inline_invite_keyboard(invite_id),
         )
         await query.answer([result], cache_time=0, is_personal=True)
@@ -265,7 +264,7 @@ def remember_card(invite_id, inline_id, owner_id, prefix):
     """Atomic ownership check + registration before any edit. No gameplay writes."""
     from server import db_connect
     with db_connect() as conn:
-        conn.execute(
+        cursor = conn.execute(
             """INSERT INTO arena_v77_inline(invite_id,inline_id,animated,stage,updated)
                SELECT invite_id, ?, ?, ?, ? FROM telegram_invites
                WHERE invite_id=? AND owner_token=?
@@ -273,23 +272,28 @@ def remember_card(invite_id, inline_id, owner_id, prefix):
                ON CONFLICT(invite_id) DO NOTHING""",
             (inline_id, int(prefix == "P"), "waiting" if prefix == "C" else "new",
              time.time(), invite_id, "tg:" + str(owner_id), time.time()-86400))
+        return cursor.rowcount
 
 
 async def chosen_inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     chosen = update.chosen_inline_result
-    if not chosen or not chosen.inline_message_id or not re.fullmatch(
+    if not chosen:
+        return
+    if not chosen.inline_message_id or not re.fullmatch(
             r"[SACP][A-Za-z0-9_-]{16}", chosen.result_id):
+        logger.warning("Smart card feedback missing inline ID or invalid result format")
         return
     if not 1 <= len(chosen.inline_message_id) <= 512:
         return
     try:
-        await asyncio.to_thread(remember_card, chosen.result_id[1:],
+        registered = await asyncio.to_thread(remember_card, chosen.result_id[1:],
                                 chosen.inline_message_id, chosen.from_user.id, chosen.result_id[0])
+        logger.info("Smart card registration: %s", "inserted" if registered else "already registered or ownership/expiry check failed")
         wake = context.application.bot_data.get("v77_card_wake")
         if wake is not None:
             wake.set()
     except Exception as exc:
-        logger.info("Smart card registration unavailable (%s)", type(exc).__name__)
+        logger.warning("Smart card registration unavailable (%s)", type(exc).__name__)
 
 
 async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -469,7 +473,7 @@ async def edit_card(bot, row):
                 raise
             # URL/media permissions or older text-message edit behavior: edit
             # the existing caption/text instead; do not break the join link.
-            logger.info("Static card image unavailable; retaining playable card")
+            logger.warning("Static card media edit rejected; trying caption/text fallback (%s)", type(exc).__name__)
     try:
         if media:
             await bot.edit_message_caption(caption=caption, **args)
@@ -479,6 +483,8 @@ async def edit_card(bot, row):
     except BadRequest as exc:
         if not not_changed(exc):
             raise
+    if media and target not in ("cancelled", "expired"):
+        return row["stage"], media  # Retry rejected artwork on next bounded poll.
     return target, media
 
 
@@ -493,6 +499,8 @@ async def v77_card_worker(application):
                 try:
                     stage, media = await edit_card(application.bot, row)
                     await asyncio.to_thread(mark_card, row, stage, media)
+                    if stage != row["stage"]:
+                        logger.info("Smart card stage: %s -> %s (photo=%s)", row["stage"], stage, media)
                 except RetryAfter as exc:
                     delay = exc.retry_after
                     # No wakeup may bypass Telegram's rate limit.
