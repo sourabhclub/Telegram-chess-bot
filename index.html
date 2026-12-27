@@ -926,7 +926,11 @@ body.v75-moves-panel #bottom{display:none!important}
 @media(max-width:720px){#v78CoachPage .v78-coach-header{height:38px}#v78CoachPage .v78-coach-header small{display:none}#v78CoachPage .v78-coach-header>div{text-align:center}#v78CoachPage .v78-coach-wrap{padding:3px 8px 6px}#v78CoachPage .v78-coach-boardcol{max-width:min(100%,460px,max(160px,calc(100dvh - 355px)))}#v78CoachPage .v78-coach-player{padding:1px 2px}#v78CoachPage .v78-board-tools{margin:0;min-height:24px}#v78CoachPage .v78-nav{margin:2px 0}#v78CoachPage .v78-coach-person{display:flex;justify-content:space-between;align-items:center;padding:0;border:0}#v78CoachPage .v78-coach-person small{display:none}#v78CoachPage .v8041-coach-body{display:grid;grid-template-columns:37% minmax(0,1fr);gap:8px;align-items:start}#v78CoachPage #v79Avatar{width:100%!important;max-width:150px}#v78CoachPage .v8041-coach-copy{min-width:0;height:clamp(100px,17dvh,150px);overflow:auto;overscroll-behavior:contain}#v78CoachPage #v78CoachExplain,#v78CoachPage #v78CoachLessonBox{max-height:none;overflow:visible;margin:0}#v78CoachPage .v78-coach-verdict{min-height:26px;margin:2px 0;flex-wrap:nowrap}#v78CoachPage .v78-coach-verdict>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#v78CoachPage .v78-voice-row{margin:2px 0}#v78CoachPage .v78-engine-card{padding:5px}#v78CoachPage .v78-engine-card h3{font-size:12px;margin:0}#v78CoachPage #v78CoachVoiceStatus:empty{display:none}}
 </style><style>/* V8.0.5 approved coach layout */
 #analysisView .analysis-result-banner #v78CoachBtn{flex:0 0 auto;width:auto;max-width:38%;margin:0;padding:7px 8px;font-size:12px;white-space:normal;background:#344632;border:1px solid #93835e;color:#e8d09b}#analysisView #v78CoachBtn[hidden]{display:none!important}#analysisView .analysis-result-copy{min-width:0}#analysisView .analysis-result-copy span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#analysisView .analysis-score-pill{flex-shrink:0}#analysisView .analysis-result-banner{gap:6px!important}#v78CoachPage #v78CoachSlider,#v78CoachPage #v78CoachPosition{display:none!important}#v78CoachPage .v805-coach-player-row{display:flex;align-items:center;gap:4px}#v78CoachPage .v805-coach-player-row #v78CoachBottom{flex:1;min-width:0}#v78CoachPage .v805-coach-player-row button{width:30px;min-height:24px;padding:0;margin:0;font-size:17px;flex:none}
-</style></head>
+#v78CoachPage .ca806-actions{display:flex;gap:5px;margin-left:auto;flex:none}
+#v78CoachPage .ca806-actions button{width:auto;white-space:nowrap}
+#v78CoachPage #ca806Replay:disabled{opacity:.45}
+#v78CoachPage #v78CoachVoiceStatus:empty{display:none}
+</style><style id="ca807Layout">#analysisView #v6Verdict{box-sizing:border-box;flex:0 0 100px!important;width:100px!important;min-width:100px!important;max-width:100px!important;line-height:16px;height:26px;text-align:center}#v78CoachPage .v8041-coach-body{align-items:start}#v78CoachPage #v79Avatar{align-self:start;overflow:visible}#v78CoachPage #v79Portrait{height:auto;object-fit:contain}#v78CoachPage .v8041-coach-copy{overflow-y:auto;min-width:0}#v78CoachPage .v78-coach-person{flex-wrap:wrap;gap:4px}#v78CoachPage .ca806-actions{max-width:100%;flex-wrap:wrap} </style></head>
 <body>
 <div id="arenaBootSplash" role="status" style="position:fixed;inset:0;z-index:99999;background:radial-gradient(ellipse at 50% 20%,#213b2d,#101b16 70%);color:#edf1e7;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;font-family:Arial,sans-serif"><strong style="font-size:25px;color:#c9b781">♞ Chess Arena</strong><span id="arenaBootMessage" style="font-size:14px;color:#becbc0">Opening Chess Arena…</span><button id="arenaBootRetry" hidden type="button" onclick="location.reload()">Retry loading</button></div>
 <div class="app-header">
@@ -1103,7 +1107,7 @@ body.v75-moves-panel #bottom{display:none!important}
  <div class="v78-nav"><button onclick="v78CoachJump(0)" aria-label="First position">|◀</button><button id="v78CoachPrev" onclick="v78CoachStep(-1)" aria-label="Previous move">‹</button><button id="v78CoachAuto" onclick="v78CoachToggleAuto()">▶ Auto</button><button id="v78CoachNext" onclick="v78CoachStep(1)" aria-label="Next move">›</button><button onclick="v78CoachJump(v78Coach.branch?v78Coach.branch.moves.length:v78Coach.moves.length)" aria-label="Last position">▶|</button></div>
  <input id="v78CoachSlider" type="range" min="0" max="1" value="0" oninput="v78CoachJump(Number(this.value))" aria-label="Review timeline"><div class="v78-coach-eval"><div><span id="v78CoachEvalFill"></span></div><strong id="v78CoachEval"></strong></div>
  </section><section class="v78-coach-notes">
- <article class="v78-coach-card"><div class="v78-coach-person"><div><strong>Sourabh</strong><small>Your Chess Coach</small></div><button id="v78CoachVoice" onclick="v78CoachVoiceToggle()">🔊 Voice on</button></div><div class="v78-coach-verdict"><strong id="v78CoachGrade"></strong><strong id="v78CoachMove"></strong><span id="v78CoachSwing"></span></div><div class="v8041-coach-body"><div id="v79Avatar" style="position:relative;width:88px;aspect-ratio:656/600;flex:none"><img id="v79Portrait" alt="Sourabh coach" style="width:100%;display:block"><canvas id="v79Face" width="656" height="600" style="position:absolute;inset:0;width:100%;height:100%"></canvas></div><div class="v8041-coach-copy"><p id="v78CoachExplain"></p><div id="v78CoachLessonBox" hidden><strong>Engine suggestion</strong><p id="v78CoachLesson"></p></div></div></div><div class="v78-voice-row"><small id="v78CoachDepth"></small><select id="v78CoachVoiceSelect" onchange="v78CoachVoiceSelect()" aria-label="English voice"><option value="">Auto · male preferred</option></select></div><p id="v78CoachVoiceStatus" role="status"></p></article>
+ <article class="v78-coach-card"><div class="v78-coach-person"><div><strong>Sourabh</strong><small>Your Chess Coach</small></div><div class="ca806-actions"><button type="button" id="ca806Replay" onclick="caReplay()" aria-label="Replay explanation">↻ Replay</button><button id="v78CoachVoice" onclick="v78CoachVoiceToggle()">🔊 Voice on</button></div></div><div class="v78-coach-verdict"><strong id="v78CoachGrade"></strong><strong id="v78CoachMove"></strong><span id="v78CoachSwing"></span></div><div class="v8041-coach-body"><div id="v79Avatar" style="position:relative;width:88px;aspect-ratio:656/600;flex:none"><img id="v79Portrait" alt="Sourabh coach" style="width:100%;display:block"><canvas id="v79Face" width="656" height="600" style="position:absolute;inset:0;width:100%;height:100%"></canvas></div><div class="v8041-coach-copy"><p id="v78CoachExplain"></p><div id="v78CoachLessonBox" hidden><strong>Engine suggestion</strong><p id="v78CoachLesson"></p></div></div></div><div class="v78-voice-row"><small id="v78CoachDepth"></small><select id="v78CoachVoiceSelect" onchange="v78CoachVoiceSelect()" aria-label="English voice"><option value="">Auto · male preferred</option></select></div><p id="v78CoachVoiceStatus" role="status"></p></article>
  <article class="v78-engine-card"><h3>Engine continuation</h3><p id="v78CoachPV"></p><div class="v78-nav v78-line-nav"><button id="v78CoachBest" onclick="v78CoachLine('best')">▶ Best line</button><button id="v78CoachPlayed" onclick="v78CoachLine('played')">▶ Played line</button></div></article>
  </section></div></main>
 </section>
@@ -3044,36 +3048,25 @@ if(!lesson&&best&&uci(best)!==uci(m))lesson=hi?'इंजन का विकल
 return{...rating,actual,why:[why,...extra].join(' '),lesson,best:best?.san||'—',alt,real,before:evaluationLabel(b),after:evaluationLabel(a),depth:[b?.depth,a?.depth].filter(Boolean).length?Math.min(...[b?.depth,a?.depth].filter(Boolean)):null}}
 function prepareCoach(g,idx,lang='en'){
  const d=legacyPrepareCoach(g,idx,lang);if(lang!=='en')return d;
- const m=g.moves[idx-1],bf=g.positions[idx-1],af=g.positions[idx],a=g.evals[idx],b=g.evals[idx-1];
- const bad=['blunder','mistake','inaccuracy','missed'].includes(d.type),real=d.real,alt=d.alt,best=alt[0]?.move;
- const line=xs=>xs.slice(0,5).map(x=>x.move.san).join(' ');
- const benefit=(move,fen)=>{const targets=attackTargets(fen,move.to,move.color).filter(x=>['q','r','k'].includes(x.type));
- if(targets.length>=2)return 'It attacks '+targets.map(x=>'the '+names(x.type,'en')+' on '+x.sq).join(' and ')+'.';
- const positional=positionalFacts(fen,move,'en');if(positional.length)return positional[0];
- if(move.captured)return 'It captures the '+names(move.captured,'en')+' on '+move.to+'.';
- if(move.promotion)return 'It promotes to a '+names(move.promotion,'en')+'.';
- if(move.flags.includes('k')||move.flags.includes('q'))return 'It castles and brings the rook into play.';
- if(/[+#]/.test(move.san))return 'It gives check.';
- if(['n','b'].includes(move.piece)&&move.from[1]===(move.color==='w'?'1':'8'))return 'It develops the '+names(move.piece,'en')+'.';
- return '';};
- const outcome=(xs,start,color)=>{if(!xs.length)return '';const last=xs[xs.length-1],end=new Chess(last.fen);
- if(end.in_checkmate())return end.turn()===color?'you are checkmated':'the opponent is checkmated';
- const delta=material(last.fen,color)-material(start,color);return delta>=2?'you gain material':delta<=-2?'you lose material':'';};
- let why='',lesson='';const reply=real[0]?.move,actualOutcome=outcome(real,af,m.color),altOutcome=outcome(alt,bf,m.color);
- if(d.type==='mate')why=m.san+' delivers checkmate.';
- else if(d.type==='forced')why=m.san+' is the only legal move.';
- else if(bad){
- if(mateAgainst(a,m.color))why=m.san+' allows a mating attack'+(a.mate?' (mate in '+Math.abs(a.mate)+')':'')+'.';
- else if(mateFor(b,m.color)&&!mateFor(a,m.color))why=m.san+' misses the mating opportunity.';
- else if(reply&&actualOutcome)why='After '+m.san+', '+line(real)+' is a possible continuation where '+actualOutcome+'.';
- else if(reply?.captured)why=m.san+' allows '+reply.san+', capturing your '+names(reply.captured,'en')+'.';
- else if(reply)why=m.san+' gives the opponent a stronger position; watch for '+reply.san+'.';
- else why=m.san+' weakens your position.';
- if(best&&uci(best)!==uci(m))lesson='Prefer '+best.san+'. '+(altOutcome?'In the line '+line(alt)+', '+altOutcome+'.':benefit(best,alt[0].fen));
- }else{why=benefit(m,af)|| (d.type==='unknown'?m.san+' is the played move.':m.san+' keeps the position competitive.');
- if(actualOutcome&&actualOutcome!=='you lose material'&&real.length>=2)lesson='If '+line(real)+', '+actualOutcome+'.';
- else if(mateFor(a,m.color)&&a.mate)lesson='A mating line is available in '+Math.abs(a.mate)+' moves.';
- }
+ const m=g.moves[idx-1],bf=g.positions[idx-1],af=g.positions[idx],before=g.evals[idx-1],after=g.evals[idx],real=d.real,alt=d.alt,best=alt[0]?.move,reply=real[0]?.move;
+ const bad=['blunder','mistake','inaccuracy','missed'].includes(d.type);
+ const line=xs=>xs.map(x=>x.move.san).join(' ');
+ const outcome=(xs,start)=>{if(!xs.length)return '';const end=xs.at(-1).fen,c=new Chess(end);if(c.in_checkmate())return c.turn()===m.color?'the moving side is checkmated':'the opponent is checkmated';const delta=material(end,m.color)-material(start,m.color);return Math.abs(delta)>=2?(delta>0?'the moving side gains':'the moving side loses')+' a net '+Math.abs(delta)+' points of material':''};
+ function describe(move,fen){const targets=attackTargets(fen,move.to,move.color).filter(x=>['q','r','k'].includes(x.type));const parts=[];
+ if(move.captured)parts.push('It captures the '+names(move.captured,'en')+' on '+move.to+'.');
+ if(move.promotion)parts.push('The pawn promotes to a '+names(move.promotion,'en')+'.');
+ if(move.flags.includes('k')||move.flags.includes('q'))parts.push('Castling moves the king away from the center and brings the rook into play.');
+ if(targets.length>=2)parts.push('The '+names(move.piece,'en')+' attacks '+targets.map(x=>'the '+names(x.type,'en')+' on '+x.sq).join(' and ')+'.');
+ if(['n','b'].includes(move.piece)&&move.from[1]===(move.color==='w'?'1':'8'))parts.push('It develops the '+names(move.piece,'en')+' from the back rank.');
+ if(move.piece==='p'&&['d4','e4','d5','e5'].includes(move.to))parts.push('The pawn occupies the center.');
+ parts.push(...positionalFacts(fen,move,'en'));if(move.san.includes('+'))parts.push('The opponent must answer the check.');return parts.slice(0,2).join(' ')||facts(move,bf,fen,'en');}
+ const result=outcome(real,af),alternative=outcome(alt,bf);let why='',lesson='';
+ if(d.type==='mate')why=m.san+' finishes the game. The opposing king has no legal escape or defence.';
+ else if(d.type==='forced')why=m.san+' is the only legal move in this position.';
+ else if(bad){why=m.san+' weakens the position.';if(mateAgainst(after,m.color))why=m.san+' allows a mating attack.';else if(mateFor(before,m.color)&&!mateFor(after,m.color))why=m.san+' misses the mating line found before the move.';
+ if(result)why+=' In the engine continuation '+line(real)+', '+result+'.';else if(reply?.captured)why+=' Watch for '+reply.san+', which captures the '+names(reply.captured,'en')+' on '+reply.to+'.';else if(reply)why+=' The engine suggests '+reply.san+' in reply.';
+ if(best&&uci(best)!==uci(m))lesson='Consider '+best.san+' instead. '+(alternative?'In the line '+line(alt)+', '+alternative+'.':describe(best,alt[0].fen));}
+ else {why=m.san+'. '+describe(m,af);if(result)lesson='If play continues '+line(real)+', '+result+'.';else if(reply)lesson='Watch for '+reply.san+'.'+(real[1]?' The engine suggests answering with '+real[1].move.san+'.':'');if(!lesson&&best&&uci(best)!==uci(m))lesson='Another option is '+best.san+'. '+describe(best,alt[0].fen);}
  return {...d,why:why.trim(),lesson:lesson.trim()};
 }
 function evalPercent(e){const s=positionScore(e);return s===null?50:50+49*Math.tanh(s/500)}
@@ -3090,7 +3083,7 @@ function v78ReviewReady(){return !!(analysisContext?.moves?.length&&!analysisRun
 function v78CanStudy(){return !(gameId&&!gameEnded&&!spectating)}
 let v78VoiceListener=false,v78Coach=null,v78CoachMotion=null,v78SpeechSerial=0,v78VoiceTimer=null,v78CoachTimer=null,v78Speaking=false,v78Auto=false,v78VoiceOn=null,v78VoiceName=null;
 function v78CoachVisible(){return !!(v78Coach&&!$('v78CoachPage').hidden)}
-function v78StopVoice(){v79Stop();++v78SpeechSerial;clearTimeout(v78VoiceTimer);v78VoiceTimer=null;v78Speaking=false;try{window.speechSynthesis?.cancel()}catch(_){}}
+function v78StopVoice(){caSpeech=null;arenaText($("v78CoachVoiceStatus"),"");v79Stop();++v78SpeechSerial;clearTimeout(v78VoiceTimer);v78VoiceTimer=null;v78Speaking=false;try{window.speechSynthesis?.cancel()}catch(_){}}
 function v78StopCoachAuto(){v78Auto=false;clearTimeout(v78CoachTimer);v78CoachTimer=null;if($('v78CoachAuto'))arenaText($('v78CoachAuto'),'▶ Auto')}
 function v78CloseCoach(){if(!v78CoachVisible())return;v78StopVoice();v78StopCoachAuto();if(v78CoachMotion)v78CoachMotion.clearEffects();$('v78CoachPage').hidden=true;v78Coach=null;v78CoachMotion=null;$('v78CoachBoard').replaceChildren()}
 function v78OpenCoach(){
@@ -3100,10 +3093,10 @@ function v78OpenCoach(){
  const context=analysisContext;v78VoiceOn=v6Get('v78CoachVoiceOn',true)!==false;v78VoiceName=v6Get('v78CoachVoiceName','');
  const positions=analysisPositions.map(b=>b.fen()),moves=context.moves.slice();
  // A per-move pair preserves refined before/after values even if adjacent searches differ.
- v78Coach={context,positions,moves,records:analysisRecords.slice(),cache:new Map(),mode:'quick',index:1,flip:analysisBoardFlipped,branch:null};
- const k=v78CoachKeys();v78Coach.index=k.find(i=>i>=Math.max(1,analysisIndex))||k[0]||1;
+ v78Coach={context,positions,moves,records:analysisRecords.slice(),cache:new Map(),mode:'full',index:1,flip:analysisBoardFlipped,branch:null};
+ v78Coach.index=Math.min(moves.length,Math.max(1,analysisIndex||1));
  $('v78CoachPage').hidden=false;$('v78CoachPage').scrollTop=0;v78CoachMotion=new V72ReviewMotion($('v78CoachBoard'));
- if(!v78VoiceListener){v78VoiceListener=true;try{window.speechSynthesis?.addEventListener('voiceschanged',()=>{if(v78CoachVisible()){v78CoachVoices();if(v78VoiceOn&&!v78Speaking&&v78VoiceName&&v78PickVoice())v78Narrate()}})}catch(_){}}v79Init();v78CoachVoices();v78CoachRender(true);
+ if(!v78VoiceListener){v78VoiceListener=true;try{window.speechSynthesis?.addEventListener('voiceschanged',()=>{if(v78CoachVisible())v78CoachVoices()})}catch(_){}}v79Init();v78CoachVoices();v78CoachRender(true);
 }
 function v78CoachKeys(){const c=v78Coach;if(!c)return[];if(c.keys)return c.keys;const a=c.records.filter(r=>['Brilliant','Great','Inaccuracy','Mistake','Blunder','Missed Win'].includes(r.label)||c.moves[r.ply-1]?.promotion||(r.scoreType==='mate'&&r.mate===0)).map(r=>r.ply);return c.keys=a.length?a:[1,c.moves.length].filter((x,i,z)=>x>0&&z.indexOf(x)===i)}
 function v78CoachData(i){const c=v78Coach;if(!c||!i)return null;if(c.cache.has(i))return c.cache.get(i);const r=c.records[i-1],b=v78BeforeScore(r),a=v78AfterScore(r),core=v78CoachCore();
@@ -3122,15 +3115,139 @@ function v78CoachRender(narrate=false){const c=v78Coach;if(!c||!v78CoachVisible(
  $('v78CoachSlider').max=c.branch?c.branch.moves.length:c.moves.length;$('v78CoachSlider').value=c.branch?c.branch.index:c.index;
  $('v78CoachPrev').disabled=c.branch?c.branch.index===0:c.index===0;$('v78CoachNext').disabled=c.branch?c.branch.index===c.branch.moves.length:c.index===c.moves.length;
  arenaText($('v78CoachVoice'),v78VoiceOn?'🔊 Voice on':'🔇 Voice off');$('v78CoachVoice').setAttribute('aria-pressed',String(v78VoiceOn));
+ $('ca806Replay').disabled=!!c.branch||!c.index;
  if(narrate&&!c.branch)v78Narrate();else if(v78Auto&&!v78Speaking)v78CoachSchedule();
 }
-function v78CoachVoices(){const sel=$('v78CoachVoiceSelect');if(!sel)return;sel.replaceChildren();const auto=v6Node('option','','Sourabh · cloned voice');auto.value='';sel.appendChild(auto);let voices=[];try{voices=window.speechSynthesis?.getVoices()||[]}catch(_){}for(const v of voices.filter(x=>x.localService&&/^en(?:[-_]|$)/i.test(x.lang))){const o=v6Node('option','',v.name+' · device');o.value=v.name;sel.appendChild(o)}sel.value=v78VoiceName||''}
-function v78PickVoice(){const vs=(window.speechSynthesis?.getVoices()||[]).filter(x=>x.localService&&/^en(?:[-_]|$)/i.test(x.lang));if(v78VoiceName)return vs.find(v=>v.name===v78VoiceName)||null;return vs.find(v=>/\b(male|david|mark|james|daniel|alex|aaron|fred|tom|george|ravi|guy|matthew|arthur|ryan)\b/i.test(v.name)&&!/female/i.test(v.name))||null}
-function v78Narrate(){v78StopVoice();arenaText($('v78CoachVoiceStatus'),'');if(!v78CoachVisible()||!v78VoiceOn){v78CoachSchedule();return}if(!v78VoiceName){v79Narrate();return}const syn=window.speechSynthesis;if(!syn||typeof SpeechSynthesisUtterance!=='function'){arenaText($('v78CoachVoiceStatus'),'Voice unavailable on this device.');v78CoachSchedule();return}
- const v=v78PickVoice();if(!v){v78CoachVoices();arenaText($('v78CoachVoiceStatus'),'Select an English voice below. A male device voice may need to be installed.');v78CoachSchedule();return}
- const d=v78CoachData(v78Coach.index);if(!d){v78CoachSchedule();return}const serial=v78SpeechSerial,u=new SpeechSynthesisUtterance(d.why+(d.lesson?' '+d.lesson:''));u.voice=v;u.lang=v.lang;u.rate=.92;u.pitch=1;
- const done=(error=false)=>{if(serial!==v78SpeechSerial)return;clearTimeout(v78VoiceTimer);v78VoiceTimer=null;v78Speaking=false;if(error)arenaText($('v78CoachVoiceStatus'),'Voice playback unavailable. Try toggling voice.');v78CoachSchedule()};
- u.onend=()=>done();u.onerror=()=>done(true);try{v78Speaking=true;syn.speak(u);v78VoiceTimer=setTimeout(()=>{if(serial!==v78SpeechSerial)return;v78StopVoice();v78StopCoachAuto();arenaText($('v78CoachVoiceStatus'),'Narration stopped because the device did not respond.');},90000)}catch(_){done(true)}
+// V8.0.6 — narration runs only inside the post-game coach.
+let caSpeech=null;
+function caVoices(){
+ try{return (window.speechSynthesis?.getVoices()||[]).filter(v=>/^en(?:[-_]|$)/i.test(v.lang))}catch(_){return []}
+}
+function v78CoachVoices(){
+ const sel=$('v78CoachVoiceSelect');sel.replaceChildren();
+ const add=(value,name)=>{const o=v6Node('option','',name);o.value=value;sel.appendChild(o)};
+ add('','Auto · Full voice');
+ const voices=caVoices();
+ for(const v of voices)add(v.name,v.name+(v.localService?'':' · online'));
+ add('@clips','Original · short clips');
+ sel.value=v78VoiceName==='@clips'||voices.some(v=>v.name===v78VoiceName)?v78VoiceName:'';
+}
+function v78PickVoice(){
+ const vs=caVoices(),local=vs.filter(v=>v.localService);
+ return vs.find(v=>v.name===v78VoiceName)||local.find(v=>/siddh?ant/i.test(v.name))||
+ local.find(v=>/^en[-_]IN/i.test(v.lang))||local.find(v=>/\b(male|david|mark|daniel|ravi|ryan)\b/i.test(v.name))||local[0]||null;
+}
+function caReadChess(s){
+ const piece={K:'king',Q:'queen',R:'rook',B:'bishop',N:'knight'},digit=['','one','two','three','four','five','six','seven','eight'];
+ const square=x=>x[0].toUpperCase()+' '+digit[x[1]];
+ return String(s||'').replace(/\b(?:O-O-O|0-0-0|O-O|0-0)([+#]?)(?!\w)/g,(m,end)=>
+ (m.split('-').length===3?'castles queenside':'castles kingside')+(end==='#'?', checkmate':end?', check':''))
+ .replace(/\b([KQRBN]?)([a-h]?[1-8]?)(x?)([a-h][1-8])(?:=([QRBN]))?([+#]?)(?!\w)/g,
+ (m,p,from,take,to,promo,end)=>{
+ if(!p&&!take&&!from&&!promo&&!end)return square(to);
+ const origin=from?(from.length===2?square(from):digit[from]||from.toUpperCase()):'';
+ return (piece[p]||'pawn')+(origin?' from '+origin:'')+(take?' takes ':' to ')+square(to)+(promo?', promotes to '+piece[promo]:'')+(end==='#'?', checkmate':end?', check':'')
+ }).replace(/\s+/g,' ').trim()
+}
+function caParts(d){
+ const parts=[];
+ for(const line of [d.why,d.lesson]){
+  let text=caReadChess(line);
+  while(text.length>155){
+   const head=text.slice(0,156);let n=Math.max(head.lastIndexOf('. '),head.lastIndexOf('; '),head.lastIndexOf(', '));
+   n=n>54?n+1:head.lastIndexOf(' ');if(n<1)n=155;
+   parts.push(text.slice(0,n));text=text.slice(n).trim();
+  }
+  if(text)parts.push(text);
+ }
+ return parts;
+}
+function caRest(){
+ cancelAnimationFrame(v79RAF);v79RAF=0;v79Level=0;
+ const cv=$('v79Face');if(cv)cv.getContext('2d').clearRect(0,0,656,600);
+}
+function caAnimate(job,u){
+ if(job!==caSpeech||job.u!==u||job.started)return;
+ job.started=true;
+ const ctx=$('v79Face').getContext('2d'),words=Array.from(u.text.matchAll(/\S+/g));
+ let last=0,begin=performance.now(),pos=0,prior=-1;
+ const lengths=words.map(w=>(115+Math.min(10,w[0].length)*47+(/[.,;!?]$/.test(w[0])?145:0))/u.rate);
+ job.align=i=>{const n=words.findIndex(w=>i>=w.index&&i<w.index+w[0].length);
+ if(n>=0){pos=n;begin=performance.now()}};
+ function tick(now){
+  if(job!==caSpeech||job.u!==u)return;
+  v79RAF=requestAnimationFrame(tick);if(now-last<32)return;
+  const elapsed=Math.min(90,now-last);last=now;
+  while(pos<words.length-1&&now-begin>=lengths[pos])begin+=lengths[pos++];
+  const w=words[pos][0],t=(now-begin)/lengths[pos],span=/[.,;!?]$/.test(w)?.68:.96;
+  const f=Math.min(1,Math.max(0,t/span)),ch=w[Math.floor(f*w.length)]||'';
+  const peak=/[mbp]/i.test(ch)?.12:/[aeiouy]/i.test(ch)?3.4:1.8;
+  const target=f>=1||document.hidden||window.speechSynthesis.paused?0:peak*(.36+.64*Math.abs(Math.sin(Math.PI*f*Math.ceil(w.length/3))));
+  v79Level+=(target-v79Level)*(1-Math.exp(-elapsed/52));
+  const value=Math.round(v79Level*10)/10;
+  if(prior===value)return;prior=value;ctx.clearRect(0,0,656,600);
+  if(value<.1)return;
+  const low=Math.floor(value);
+  for(const [i,a] of [[low,1],[low+1,value-low]]){
+   const img=v79Frames[i];if(img?.naturalWidth&&a){ctx.globalAlpha=a;ctx.drawImage(img,265,237)}
+  }
+  ctx.globalAlpha=1;
+ }
+ v79RAF=requestAnimationFrame(tick);
+}
+function v78Narrate(){
+ v78StopVoice();clearTimeout(v78CoachTimer);v78CoachTimer=null;
+ if(!v78CoachVisible()||!v78VoiceOn||v78Coach.branch||!v78Coach.index){v78CoachSchedule();return}
+ v79Init();
+ if(v78VoiceName==='@clips'){v79Narrate();return}
+ const syn=window.speechSynthesis,d=v78CoachData(v78Coach.index);
+ const info=msg=>arenaText($('v78CoachVoiceStatus'),msg);
+ if(!syn||typeof SpeechSynthesisUtterance!=='function'){
+  info('Speech unavailable here. Try Chrome or choose short clips.');v78StopCoachAuto();return
+ }
+ const parts=d?caParts(d):[];
+ const job=caSpeech={serial:v78SpeechSerial,u:null,started:false,align:null};
+ v78Speaking=true;
+ const active=()=>job===caSpeech&&job.serial===v78SpeechSerial;
+ function finish(error){
+  if(!active())return;
+  caSpeech=null;clearTimeout(v78VoiceTimer);v78VoiceTimer=null;v78Speaking=false;caRest();
+  if(error){try{syn.cancel()}catch(_){}v78StopCoachAuto();info(error);return}
+  v78CoachSchedule()
+ }
+ function next(){
+  if(!active())return;
+  if(!parts.length){finish();return}
+  const text=parts.shift();
+  function play(fallback){
+   if(!active())return;
+   const voice=fallback?null:v78PickVoice();
+   const u=job.u=new SpeechSynthesisUtterance(text);
+   job.started=false;job.align=null;
+   if(voice)u.voice=voice;u.lang=voice?.lang||'en-IN';u.rate=1.18;u.pitch=1;
+   const valid=()=>active()&&job.u===u;
+   const release=()=>{job.u=null;clearTimeout(v78VoiceTimer);caRest()};
+   const fail=e=>{
+    if(!valid())return;
+    release();
+    if(voice&&!fallback&&!job.started&&e?.error!=='not-allowed'){play(true);return}
+    finish(e?.error==='not-allowed'?'Tap Replay to allow speech.':'Choose an English voice and tap Replay.');
+   };
+   u.onstart=()=>{if(valid())caAnimate(job,u)};
+   u.onboundary=e=>{if(valid()&&e.name!=='sentence'){caAnimate(job,u);job.align?.(e.charIndex)}};
+   u.onend=()=>{if(!valid())return;release();v78VoiceTimer=setTimeout(next,65)};
+   u.onerror=fail;
+   v78VoiceTimer=setTimeout(()=>{if(valid())finish('Speech timed out. Tap Replay.')},45000);
+   try{syn.speak(u)}catch(e){fail(e)}
+  }
+  play(false)
+ }
+ next();
+}
+function caReplay(){
+ if(!v78CoachVisible()||v78Coach.branch||!v78Coach.index)return;
+ if(!v78VoiceOn){v78CoachVoiceToggle();return}
+ v78Narrate()
 }
 function v78CoachVoiceToggle(){v78VoiceOn=!v78VoiceOn;v6Save('v78CoachVoiceOn',v78VoiceOn);v78StopVoice();v78CoachRender(v78VoiceOn)}
 function v78CoachVoiceSelect(){v78VoiceName=$('v78CoachVoiceSelect').value;v6Save('v78CoachVoiceName',v78VoiceName);v78CoachRender(true)}
@@ -3189,9 +3306,9 @@ function v78BotPresetReset(){v78BotPresetFen=null;if($('v78BotPreset'))$('v78Bot
 
 // V7.9: lazy-loaded, review-only approved avatar and prerecorded reactions.
 let v79Audio=null,v79Frames=null,v79RAF=0,v79Level=0;
-function v79Init(){if(v79Audio)return; $('v79Portrait').src="coach-v13/portrait.png";v79Frames=["coach-v13/mouth-0.png", "coach-v13/mouth-1.png", "coach-v13/mouth-2.png", "coach-v13/mouth-3.png", "coach-v13/mouth-4.png", "coach-v13/mouth-5.png"].map(src=>{const i=new Image();i.src=src;return i});v79Audio=new Audio();v79Audio.preload='metadata';v79Audio.src="coach-v13/voice.wav";}
+function v79Init(){if(v79Audio)return; $('v79Portrait').src="coach-v13/portrait.png";v79Frames=["coach-v13/mouth-0.png", "coach-v13/mouth-1.png", "coach-v13/mouth-2.png", "coach-v13/mouth-3.png", "coach-v13/mouth-4.png", "coach-v13/mouth-5.png"].map(src=>{const i=new Image();i.src=src;return i});v79Audio=new Audio();v79Audio.preload='metadata';v79Audio.preload='none';}
 function v79Stop(){cancelAnimationFrame(v79RAF);v79RAF=0;v79Level=0;if(v79Audio){v79Audio.pause();v79Audio.onended=null;v79Audio.onerror=null;}const cv=$('v79Face');if(cv)cv.getContext('2d').clearRect(0,0,656,600);}
-function v79Narrate(){v79Init();const r=v78Coach.records[v78Coach.index-1],grade=r?.label;const clip=grade==='Brilliant'?[5.886,6.45]:['Best','Excellent','Great','Good'].includes(grade)?[0,1.02]:['Mistake','Blunder','Inaccuracy','Missed Win'].includes(grade)?[9.542,14.302]:null;if(!clip){v78CoachSchedule();return}const a=v79Audio,serial=v78SpeechSerial,cv=$('v79Face'),ctx=cv.getContext('2d'),env=[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.119, 0.51, 0.854, 0.619, 0.256, 0.246, 0.562, 0.854, 0.81, 0.472, 0.39, 0.716, 1.0, 1.0, 1.0, 1.0, 0.789, 0.745, 0.84, 0.979, 1.0, 1.0, 1.0, 1.0, 0.889, 0.753, 0.685, 0.575, 0.429, 0.279, 0.166, 0.099, 0.071, 0.044, 0.011, 0.0, 0.0, 0.0, 0.001, 0.005, 0.009, 0.011, 0.011, 0.004, 0.0, 0.0, 0.0, 0.0, 0.106, 0.417, 0.741, 0.787, 0.522, 0.256, 0.099, 0.038, 0.18, 0.685, 1.0, 1.0, 0.671, 0.238, 0.09, 0.218, 0.503, 0.598, 0.584, 0.492, 0.313, 0.249, 0.437, 0.768, 0.743, 0.631, 0.459, 0.269, 0.3, 0.595, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.932, 0.663, 0.484, 0.36, 0.346, 0.522, 0.662, 0.51, 0.416, 0.377, 0.299, 0.366, 0.732, 0.93, 0.835, 0.699, 0.619, 0.468, 0.283, 0.204, 0.497, 1.0, 1.0, 0.796, 0.429, 0.181, 0.051, 0.006, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.065, 0.232, 0.405, 0.602, 0.671, 0.477, 0.209, 0.061, 0.051, 0.12, 0.312, 0.778, 1.0, 1.0, 0.907, 0.55, 0.243, 0.126, 0.109, 0.095, 0.229, 0.653, 0.937, 0.833, 0.588, 0.313, 0.096, 0.011, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.052, 0.259, 0.527, 0.567, 0.359, 0.157, 0.055, 0.017, 0.018, 0.05, 0.191, 0.577, 0.954, 1.0, 1.0, 1.0, 0.937, 0.954, 0.977, 0.806, 0.56, 0.422, 0.505, 0.719, 0.772, 0.702, 0.66, 0.654, 0.622, 0.582, 0.679, 0.819, 0.876, 0.895, 0.854, 0.681, 0.365, 0.157, 0.082, 0.227, 0.685, 1.0, 1.0, 1.0, 0.959, 0.649, 0.266, 0.068, 0.016, 0.027, 0.063, 0.043, 0.009, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.039, 0.19, 0.495, 0.819, 0.934, 0.538, 0.172, 0.054, 0.051, 0.102, 0.137, 0.219, 0.477, 0.656, 0.659, 0.662, 0.546, 0.377, 0.364, 0.405, 0.375, 0.247, 0.221, 0.434, 0.563, 0.512, 0.323, 0.17, 0.153, 0.23, 0.307, 0.326, 0.233, 0.079, 0.015, 0.024, 0.096, 0.248, 0.306, 0.266, 0.248, 0.205, 0.123, 0.052, 0.021, 0.003, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.018, 0.086, 0.142, 0.152, 0.142, 0.238, 0.69, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.761, 0.555, 0.391, 0.241, 0.204, 0.26, 0.129, 0.02, 0.0, 0.0, 0.009, 0.023, 0.031, 0.032, 0.026, 0.016, 0.004, 0.0, 0.0, 0.0, 0.0, 0.08, 0.364, 0.81, 1.0, 1.0, 0.513, 0.203, 0.133, 0.123, 0.13, 0.279, 0.684, 1.0, 1.0, 1.0, 0.98, 0.862, 0.747, 0.684, 0.657, 0.668, 0.536, 0.26, 0.075, 0.017, 0.001, 0.0, 0.046, 0.323, 0.755, 0.768, 0.499, 0.217, 0.078, 0.035, 0.016, 0.059, 0.193, 0.282, 0.245, 0.159, 0.184, 0.445, 0.838, 0.942, 0.682, 0.306, 0.144, 0.203, 0.426, 0.882, 1.0, 0.948, 0.737, 0.646, 0.657, 0.71, 0.775, 0.808, 0.783, 0.819, 0.896, 0.978, 1.0, 0.959, 0.784, 0.548, 0.404, 0.422, 0.41, 0.27, 0.182, 0.283, 0.355, 0.37, 0.394, 0.44, 0.548, 0.66, 0.592, 0.384, 0.217, 0.146, 0.13, 0.147, 0.227, 0.39, 0.568, 0.671, 0.659, 0.641, 0.63, 0.539, 0.42, 0.327, 0.235, 0.21, 0.281, 0.381, 0.403, 0.353, 0.252, 0.142, 0.098, 0.176, 0.301, 0.341, 0.305, 0.257, 0.218, 0.216, 0.234, 0.234, 0.203, 0.161, 0.123, 0.096, 0.071, 0.042, 0.015, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.043, 0.179, 0.435, 0.926, 1.0, 1.0, 1.0, 1.0, 0.977, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.998, 0.932, 0.78, 0.527, 0.403, 0.44, 0.633, 0.782, 0.763, 0.612, 0.421, 0.275, 0.193, 0.206, 0.367, 0.525, 0.547, 0.396, 0.179, 0.067, 0.074, 0.193, 0.324, 0.348, 0.276, 0.234, 0.269, 0.241, 0.096, 0.015, 0.037, 0.194, 0.439, 0.555, 0.527, 0.378, 0.165, 0.044, 0.026, 0.05, 0.029, 0.002, 0.0, 0.0, 0.0, 0.0, 0.003, 0.008, 0.011, 0.011, 0.009, 0.006, 0.001, 0.0, 0.0, 0.0, 0.0, 0.022, 0.177, 0.599, 1.0, 1.0, 0.902, 0.636, 0.621, 0.88, 1.0, 1.0, 1.0, 1.0, 0.865, 0.692, 0.861, 1.0, 1.0, 0.733, 0.319, 0.193, 0.439, 0.982, 1.0, 0.846, 0.563, 0.495, 0.59, 0.692, 0.606, 0.457, 0.468, 0.503, 0.472, 0.339, 0.278, 0.467, 0.568, 0.501, 0.411, 0.34, 0.275, 0.237, 0.193, 0.135, 0.087, 0.051, 0.025, 0.004, 0.0, 0.0, 0.006, 0.024, 0.071, 0.232, 0.45, 0.656, 0.937, 1.0, 1.0, 1.0, 1.0, 1.0, 0.949, 0.765, 0.551, 0.331, 0.176, 0.154, 0.163, 0.246, 0.531, 0.718, 0.707, 0.728, 0.741, 0.742, 0.743, 0.728, 0.625, 0.385, 0.154, 0.048, 0.033, 0.046, 0.026, 0.001, 0.0, 0.0, 0.005, 0.008, 0.012, 0.01, 0.005, 0.002, 0.0, 0.0, 0.0, 0.075, 0.265, 0.411, 0.399, 0.267, 0.15, 0.159, 0.285, 0.392, 0.653, 0.778, 0.737, 0.782, 0.808, 0.697, 0.562, 0.587, 0.74, 0.759, 0.603, 0.368, 0.199, 0.141, 0.229, 0.396, 0.382, 0.212, 0.097, 0.091, 0.155, 0.322, 0.437, 0.442, 0.381, 0.327, 0.296, 0.266, 0.225, 0.194, 0.22, 0.251, 0.213, 0.149, 0.106, 0.067, 0.029, 0.003, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];let last=0;const done=(error=false)=>{if(serial!==v78SpeechSerial)return;v79Stop();clearTimeout(v78VoiceTimer);v78VoiceTimer=null;v78Speaking=false;if(error)arenaText($('v78CoachVoiceStatus'),'Tap voice off/on to retry playback.');v78CoachSchedule()};function tick(now){if(serial!==v78SpeechSerial)return;if(a.currentTime>=clip[1]||a.ended){done();return}const dt=Math.min(50,now-last||16);last=now;const n=a.currentTime*50,j=Math.floor(n),amp=(env[j]||0)*(1-(n-j))+(env[j+1]||0)*(n-j);v79Level+=(Math.pow(amp,.8)*3.25-v79Level)*(1-Math.exp(-dt/42));ctx.clearRect(0,0,656,600);const lo=Math.floor(v79Level),hi=Math.min(5,lo+1);if(v79Level>.06){for(const [i,alpha] of [[lo,1],[hi,v79Level-lo]]){const f=v79Frames[i];if(f?.complete&&f.naturalWidth){ctx.globalAlpha=alpha;ctx.drawImage(f,265,237)}}ctx.globalAlpha=1}v79RAF=requestAnimationFrame(tick)}try{a.currentTime=clip[0];v78Speaking=true;a.onended=()=>done();a.onerror=()=>done(true);a.play().then(()=>{if(serial!==v78SpeechSerial)return;v79RAF=requestAnimationFrame(tick)}).catch(()=>done(true));v78VoiceTimer=setTimeout(()=>done(true),20000)}catch(_){done(true)}}
+function v79Narrate(){v79Init();if(!v79Audio.src)v79Audio.src='coach-v13/voice.wav';const r=v78Coach.records[v78Coach.index-1],grade=r?.label;const clip=grade==='Brilliant'?[5.886,6.45]:['Best','Excellent','Great','Good'].includes(grade)?[0,1.02]:['Mistake','Blunder','Inaccuracy','Missed Win'].includes(grade)?[9.542,14.302]:null;if(!clip){arenaText($('v78CoachVoiceStatus'),'No short clip. Choose Auto for the full explanation.');v78CoachSchedule();return}const a=v79Audio,serial=v78SpeechSerial,cv=$('v79Face'),ctx=cv.getContext('2d'),env=[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.119, 0.51, 0.854, 0.619, 0.256, 0.246, 0.562, 0.854, 0.81, 0.472, 0.39, 0.716, 1.0, 1.0, 1.0, 1.0, 0.789, 0.745, 0.84, 0.979, 1.0, 1.0, 1.0, 1.0, 0.889, 0.753, 0.685, 0.575, 0.429, 0.279, 0.166, 0.099, 0.071, 0.044, 0.011, 0.0, 0.0, 0.0, 0.001, 0.005, 0.009, 0.011, 0.011, 0.004, 0.0, 0.0, 0.0, 0.0, 0.106, 0.417, 0.741, 0.787, 0.522, 0.256, 0.099, 0.038, 0.18, 0.685, 1.0, 1.0, 0.671, 0.238, 0.09, 0.218, 0.503, 0.598, 0.584, 0.492, 0.313, 0.249, 0.437, 0.768, 0.743, 0.631, 0.459, 0.269, 0.3, 0.595, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.932, 0.663, 0.484, 0.36, 0.346, 0.522, 0.662, 0.51, 0.416, 0.377, 0.299, 0.366, 0.732, 0.93, 0.835, 0.699, 0.619, 0.468, 0.283, 0.204, 0.497, 1.0, 1.0, 0.796, 0.429, 0.181, 0.051, 0.006, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.065, 0.232, 0.405, 0.602, 0.671, 0.477, 0.209, 0.061, 0.051, 0.12, 0.312, 0.778, 1.0, 1.0, 0.907, 0.55, 0.243, 0.126, 0.109, 0.095, 0.229, 0.653, 0.937, 0.833, 0.588, 0.313, 0.096, 0.011, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.052, 0.259, 0.527, 0.567, 0.359, 0.157, 0.055, 0.017, 0.018, 0.05, 0.191, 0.577, 0.954, 1.0, 1.0, 1.0, 0.937, 0.954, 0.977, 0.806, 0.56, 0.422, 0.505, 0.719, 0.772, 0.702, 0.66, 0.654, 0.622, 0.582, 0.679, 0.819, 0.876, 0.895, 0.854, 0.681, 0.365, 0.157, 0.082, 0.227, 0.685, 1.0, 1.0, 1.0, 0.959, 0.649, 0.266, 0.068, 0.016, 0.027, 0.063, 0.043, 0.009, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.039, 0.19, 0.495, 0.819, 0.934, 0.538, 0.172, 0.054, 0.051, 0.102, 0.137, 0.219, 0.477, 0.656, 0.659, 0.662, 0.546, 0.377, 0.364, 0.405, 0.375, 0.247, 0.221, 0.434, 0.563, 0.512, 0.323, 0.17, 0.153, 0.23, 0.307, 0.326, 0.233, 0.079, 0.015, 0.024, 0.096, 0.248, 0.306, 0.266, 0.248, 0.205, 0.123, 0.052, 0.021, 0.003, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.018, 0.086, 0.142, 0.152, 0.142, 0.238, 0.69, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.761, 0.555, 0.391, 0.241, 0.204, 0.26, 0.129, 0.02, 0.0, 0.0, 0.009, 0.023, 0.031, 0.032, 0.026, 0.016, 0.004, 0.0, 0.0, 0.0, 0.0, 0.08, 0.364, 0.81, 1.0, 1.0, 0.513, 0.203, 0.133, 0.123, 0.13, 0.279, 0.684, 1.0, 1.0, 1.0, 0.98, 0.862, 0.747, 0.684, 0.657, 0.668, 0.536, 0.26, 0.075, 0.017, 0.001, 0.0, 0.046, 0.323, 0.755, 0.768, 0.499, 0.217, 0.078, 0.035, 0.016, 0.059, 0.193, 0.282, 0.245, 0.159, 0.184, 0.445, 0.838, 0.942, 0.682, 0.306, 0.144, 0.203, 0.426, 0.882, 1.0, 0.948, 0.737, 0.646, 0.657, 0.71, 0.775, 0.808, 0.783, 0.819, 0.896, 0.978, 1.0, 0.959, 0.784, 0.548, 0.404, 0.422, 0.41, 0.27, 0.182, 0.283, 0.355, 0.37, 0.394, 0.44, 0.548, 0.66, 0.592, 0.384, 0.217, 0.146, 0.13, 0.147, 0.227, 0.39, 0.568, 0.671, 0.659, 0.641, 0.63, 0.539, 0.42, 0.327, 0.235, 0.21, 0.281, 0.381, 0.403, 0.353, 0.252, 0.142, 0.098, 0.176, 0.301, 0.341, 0.305, 0.257, 0.218, 0.216, 0.234, 0.234, 0.203, 0.161, 0.123, 0.096, 0.071, 0.042, 0.015, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.043, 0.179, 0.435, 0.926, 1.0, 1.0, 1.0, 1.0, 0.977, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.998, 0.932, 0.78, 0.527, 0.403, 0.44, 0.633, 0.782, 0.763, 0.612, 0.421, 0.275, 0.193, 0.206, 0.367, 0.525, 0.547, 0.396, 0.179, 0.067, 0.074, 0.193, 0.324, 0.348, 0.276, 0.234, 0.269, 0.241, 0.096, 0.015, 0.037, 0.194, 0.439, 0.555, 0.527, 0.378, 0.165, 0.044, 0.026, 0.05, 0.029, 0.002, 0.0, 0.0, 0.0, 0.0, 0.003, 0.008, 0.011, 0.011, 0.009, 0.006, 0.001, 0.0, 0.0, 0.0, 0.0, 0.022, 0.177, 0.599, 1.0, 1.0, 0.902, 0.636, 0.621, 0.88, 1.0, 1.0, 1.0, 1.0, 0.865, 0.692, 0.861, 1.0, 1.0, 0.733, 0.319, 0.193, 0.439, 0.982, 1.0, 0.846, 0.563, 0.495, 0.59, 0.692, 0.606, 0.457, 0.468, 0.503, 0.472, 0.339, 0.278, 0.467, 0.568, 0.501, 0.411, 0.34, 0.275, 0.237, 0.193, 0.135, 0.087, 0.051, 0.025, 0.004, 0.0, 0.0, 0.006, 0.024, 0.071, 0.232, 0.45, 0.656, 0.937, 1.0, 1.0, 1.0, 1.0, 1.0, 0.949, 0.765, 0.551, 0.331, 0.176, 0.154, 0.163, 0.246, 0.531, 0.718, 0.707, 0.728, 0.741, 0.742, 0.743, 0.728, 0.625, 0.385, 0.154, 0.048, 0.033, 0.046, 0.026, 0.001, 0.0, 0.0, 0.005, 0.008, 0.012, 0.01, 0.005, 0.002, 0.0, 0.0, 0.0, 0.075, 0.265, 0.411, 0.399, 0.267, 0.15, 0.159, 0.285, 0.392, 0.653, 0.778, 0.737, 0.782, 0.808, 0.697, 0.562, 0.587, 0.74, 0.759, 0.603, 0.368, 0.199, 0.141, 0.229, 0.396, 0.382, 0.212, 0.097, 0.091, 0.155, 0.322, 0.437, 0.442, 0.381, 0.327, 0.296, 0.266, 0.225, 0.194, 0.22, 0.251, 0.213, 0.149, 0.106, 0.067, 0.029, 0.003, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];let last=0;const done=(error=false)=>{if(serial!==v78SpeechSerial)return;v79Stop();clearTimeout(v78VoiceTimer);v78VoiceTimer=null;v78Speaking=false;if(error)arenaText($('v78CoachVoiceStatus'),'Tap voice off/on to retry playback.');v78CoachSchedule()};function tick(now){if(serial!==v78SpeechSerial)return;if(a.currentTime>=clip[1]||a.ended){done();return}const dt=Math.min(50,now-last||16);last=now;const n=a.currentTime*50,j=Math.floor(n),amp=(env[j]||0)*(1-(n-j))+(env[j+1]||0)*(n-j);v79Level+=(Math.pow(amp,.8)*3.25-v79Level)*(1-Math.exp(-dt/42));ctx.clearRect(0,0,656,600);const lo=Math.floor(v79Level),hi=Math.min(5,lo+1);if(v79Level>.06){for(const [i,alpha] of [[lo,1],[hi,v79Level-lo]]){const f=v79Frames[i];if(f?.complete&&f.naturalWidth){ctx.globalAlpha=alpha;ctx.drawImage(f,265,237)}}ctx.globalAlpha=1}v79RAF=requestAnimationFrame(tick)}try{a.currentTime=clip[0];v78Speaking=true;a.onended=()=>done();a.onerror=()=>done(true);a.play().then(()=>{if(serial!==v78SpeechSerial)return;v79RAF=requestAnimationFrame(tick)}).catch(()=>done(true));v78VoiceTimer=setTimeout(()=>done(true),20000)}catch(_){done(true)}}
 
 initializeChessArena();
 </script>
