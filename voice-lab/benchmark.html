@@ -43,7 +43,7 @@ $("load").onclick=async()=>{
  $("load").disabled=true;
  ctx=new AudioContext();
  await ctx.resume();
- worker=new Worker("./worker.mjs",{type:"module"});
+ worker=new Worker("./worker.mjs?v=profile1",{type:"module"});
  worker.onerror=e=>log("Worker error: "+e.message);
  worker.onmessage=({data:m})=>{
  if(m.type==="progress"){
@@ -53,13 +53,19 @@ $("load").onclick=async()=>{
  if(m.type==="ready"){
  log("Engine ready: "+m.seconds.toFixed(2)+" s");
  log("Threads: "+m.threads);
+    log("CPU cores: "+navigator.hardwareConcurrency);
+    log("Isolated: "+crossOriginIsolated);
  $("run").disabled=false;
  }
  if(m.type==="chunk"){
  parts.push(m.audio);
  play(m.audio);
  }
- if(m.type==="done"){
+ if(m.type==="profile"){
+        log("PROFILE: "+JSON.stringify(m.timing));
+        log("Tokens: "+m.tokens);
+    }
+    if(m.type==="done"){
  const s=m.stats;
  log("First audio: "+s.first.toFixed(2)+" s");
  log("Total generation: "+s.seconds.toFixed(2)+" s");
