@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Siddhant Benchmark</title>
+<style>
+body{background:#102b20;color:white;font:16px Arial;padding:20px}
+button,textarea{padding:14px;border-radius:8px;margin:8px 0}
+textarea{width:90%;height:100px}
+button{background:#c9aa62;color:#102b20;font-weight:bold}
+pre{white-space:pre-wrap;line-height:1.7}
+</style>
+</head>
+<body>
+<h2>Sourabh Coach — Voice Benchmark</h2>
+<p>Siddhant | Indian English | 1.25x</p>
+<textarea id="text">Excellent move! Your knight controls the center.</textarea>
+<br>
+<button id="load">Load Engine</button>
+<button id="run" disabled>Generate Voice</button>
+<button id="replay" disabled>Replay</button>
+<pre id="log"></pre>
+<script type="module">
+const $=id=>document.getElementById(id);
+const log=s=>$("log").textContent+=s+"\n";
+let worker,ctx,parts=[],next=0,start=0,id=0,sourceList=[];
+function play(a){
+ const b=ctx.createBuffer(1,a.length,24000);
+ b.copyToChannel(a,0);
+ const s=ctx.createBufferSource();
+ s.buffer=b;
+ s.connect(ctx.destination);
+ next=Math.max(next,ctx.currentTime+0.04);
+ s.start(next);
+ next+=b.duration;
+ sourceList.push(s);
+}
+function stop(){
+ for(const s of sourceList){try{s.stop()}catch{}}
+ sourceList=[];next=0;
+}
+$("load").onclick=async()=>{
+ $("load").disabled=true;
+ ctx=new AudioContext();
+ await ctx.resume();
+ worker=new Worker("./worker.mjs",{type:"module"});
+ worker.onerror=e=>log("Worker error: "+e.message);
+ worker.onmessage=({data:m})=>{
+ if(m.type==="progress"){
+ $("log").textContent=m.stage+" "+
+ Math.round(100*m.loaded/Math.max(1,m.total))+"%";
+ }
+ if(m.type==="ready"){
+ log("Engine ready: "+m.seconds.toFixed(2)+" s");
+ log("Threads: "+m.threads);
+ $("run").disabled=false;
+ }
+ if(m.type==="chunk"){
+ parts.push(m.audio);
+ play(m.audio);
+ }
+ if(m.type==="done"){
+ const s=m.stats;
+ log("First audio: "+s.first.toFixed(2)+" s");
+ log("Total generation: "+s.seconds.toFixed(2)+" s");
+ log("Audio duration: "+s.audio.toFixed(2)+" s");
+ log("RTF: "+(s.seconds/s.audio).toFixed(3));
+ log("Chunks: "+s.chunks);
+ $("run").disabled=false;
+ $("replay").disabled=false;
+ }
+ if(m.type==="error"){
+ log("Error: "+m.message);
+ $("run").disabled=false;
+ }
+ };
+ worker.postMessage({
+ type:"init",
+ base:"https://huggingface.co/Oomni/mithi-v1-edge/resolve/main/",
+ threads:2
+ });
+};
+$("run").onclick=async()=>{
+ await ctx.resume();
+ stop();parts=[];
+ $("run").disabled=true;
+ $("replay").disabled=true;
+ log("\nGenerating...");
+ worker.postMessage({
+ type:"synth",id:++id,
+ text:$("text").value,
+ lang:"en",voice:"siddhant",
+ opts:{speed:1.25,pitch_shift:0,seed:42}
+ });
+};
+$("replay").onclick=async()=>{
+ await ctx.resume();
+ stop();
+ for(const a of parts)play(a);
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mithi · speak in your language</title>
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><img src="logo.svg" alt=""><svg class="wm" id="wm" aria-label="mithi"></svg><span class="pill hide-sm">Edge · in-browser</span></div>
+    <div class="right">
+      <span class="pill hide-sm">🔒 Private · runs on your device</span>
+      <button class="icon-btn" id="theme" title="Dark mode" aria-label="Dark mode">☾</button>
+      <a class="icon-btn" href="https://huggingface.co/Oomni/mithi-v1-edge" target="_blank" rel="noopener" title="Hugging Face" aria-label="Hugging Face">🤗</a>
+    </div>
+  </header>
+
+  <div class="status" id="status">
+    <div class="steps"><span id="st0" class="now">Voice model</span><span id="st1">Text engine</span><span id="st2">Ready</span></div>
+    <div class="bar"><i id="fill"></i></div><small id="pct">Starting…</small>
+    <div class="perf">
+      <span class="perf-l">Performance</span>
+      <div class="seg" id="perf" role="radiogroup" aria-label="Performance"></div>
+      <small id="perfhint"></small>
+    </div>
+  </div>
+
+  <section class="studio">
+    <div class="card">
+      <div class="label">Language <span>11</span></div>
+      <div class="langs" id="langs"></div>
+      <div class="label">Voice <span class="filter" id="filter"><button data-g="" class="on">All</button><button data-g="female">Female</button><button data-g="male">Male</button></span></div>
+      <div class="voices" id="voices"></div>
+    </div>
+    <div class="card">
+      <div class="label">Your text <span id="sel"></span></div>
+      <div class="textbox">
+        <textarea id="text" rows="4" spellcheck="false" aria-label="Text to speak"></textarea>
+        <div class="meta"><span id="count"></span><button id="clear" class="link">✕ clear</button></div>
+      </div>
+      <div class="chips" id="examples"></div>
+      <div class="actions">
+        <button class="speak" id="speak" disabled><span class="dot">▶</span>Speak</button>
+        <button class="ghost" id="stop" disabled>■ Stop</button>
+        <button class="ghost" id="all" disabled>👥 Hear all 10 voices</button>
+        <span class="kbd hide-sm"><b>Ctrl</b> + <b>Enter</b> to speak</span>
+      </div>
+      <div class="style">
+        <label class="sl">Speed <b id="speedv">1.0×</b><input id="speed" type="range" min="0.7" max="1.4" step="0.05" value="1"><small><span>slower</span><span>faster</span></small></label>
+        <label class="sl">Expression <b id="tempv">Natural</b><input id="temp" type="range" min="0" max="1" step="0.05" value="0.7"><small><span>calm</span><span>lively</span></small></label>
+        <label class="sl">Pitch <b id="pitchv">0</b><input id="pitch" type="range" min="-4" max="4" step="0.5" value="0"><small><span>deeper</span><span>higher</span></small></label>
+      </div>
+    </div>
+  </section>
+
+  <section class="card player hidden" id="result">
+    <div class="now"><span class="av" id="pav"></span><div class="t"><b id="pwho"></b><small id="psent"></small></div><span class="live" id="plive">Speaking</span></div>
+    <canvas id="wave" title="Click to play from here"></canvas>
+    <div class="time"><span id="tpos">0:00</span><span id="tlen">0:00</span></div>
+    <div class="karaoke" id="karaoke"></div>
+    <div class="pactions">
+      <button class="ghost" id="replay" disabled>↻ Replay</button>
+      <a class="ghost" id="download" download="mithi.wav">⬇ Download WAV</a>
+      <button class="ghost" id="newtake" disabled title="Same text, a different reading">🎲 New take</button>
+      <button class="ghost" id="copylink">🔗 Copy link</button>
+      <span class="stat" id="stats"></span>
+    </div>
+    <audio id="player" preload="auto" hidden></audio>
+  </section>
+
+  <section class="card hidden" id="allres">
+    <div class="label">All voices <span id="allhint"></span></div>
+    <div id="alllist" class="alllist"></div>
+  </section>
+
+  <div class="recent hidden" id="recentbox"><h2 class="sec">Recent</h2><div class="history" id="history"></div></div>
+
+  <footer><span>mithi v1 Edge · Apache-2.0 · by Oomni</span><a href="https://huggingface.co/Oomni/mithi-v1-edge" target="_blank" rel="noopener">Model on Hugging Face</a></footer>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
