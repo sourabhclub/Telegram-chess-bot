@@ -1,0 +1,79 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Siddhant Multi-Core Test</title>
+<style>
+body{background:#102b20;color:white;font:16px Arial;padding:20px}
+button{background:#c9aa62;padding:15px;border:0;border-radius:8px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
+</style>
+<h2>Siddhant Multi-Core Test</h2>
+<p>Original model · 1.25x</p>
+<button id="run" disabled>Start Automatic Test</button>
+<pre id="log"></pre>
+<script type="module">
+const run=document.getElementById("run");
+const log=s=>document.getElementById("log").textContent+=s+"\n";
+
+async function setup(){
+ await navigator.serviceWorker.register("./voice-isolation.js");
+ await navigator.serviceWorker.ready;
+ if(!navigator.serviceWorker.controller){
+   location.reload();return;
+ }
+ if(!crossOriginIsolated && !sessionStorage.getItem("isoRetry")){
+   sessionStorage.setItem("isoRetry","1");
+   location.reload();return;
+ }
+ log("Isolated: "+crossOriginIsolated);
+ log("CPU cores: "+navigator.hardwareConcurrency);
+ if(!crossOriginIsolated){
+   log("Isolation unavailable. Test stopped.");
+   return;
+ }
+ run.disabled=false;
+}
+setup().catch(e=>log(e.message));
+
+async function test(n){
+ const w=new Worker("./worker.mjs?v=multi1",{type:"module"});
+ let pending=null;
+ w.onmessage=({data:m})=>{
+   if(m.type==="error" && pending)pending.reject(Error(m.message));
+   if(pending && m.type===pending.type)pending.resolve(m);
+ };
+ w.onerror=e=>pending?.reject(Error(e.message));
+ function request(msg,type){
+   return new Promise((resolve,reject)=>{
+     pending={type,resolve,reject};
+     w.postMessage(msg);
+   });
+ }
+ try{
+   const ready=await request({
+     type:"init",threads:n,
+     base:"https://huggingface.co/Oomni/mithi-v1-edge/resolve/main/"
+   },"ready");
+   log("\nThreads: "+ready.threads);
+   let times=[];
+   for(let i=0;i<3;i++){
+     const m=await request({
+       type:"synth",id:i+1,
+       text:"Excellent move! Your knight controls the center.",
+       lang:"en",voice:"siddhant",
+       opts:{speed:1.25,pitch_shift:0,seed:42}
+     },"done");
+     log("Run "+(i+1)+": "+m.stats.seconds.toFixed(2)+" s");
+     if(i>0)times.push(m.stats.seconds);
+   }
+   log("Warm average: "+(times.reduce((a,b)=>a+b,0)/times.length).toFixed(2)+" s");
+ }finally{w.terminate()}
+}
+run.onclick=async()=>{
+ run.disabled=true;
+ try{
+   for(const n of [2,4,8])await test(n);
+   log("\nALL TESTS COMPLETE");
+ }catch(e){log("ERROR: "+e.message)}
+ finally{run.disabled=false}
+};
+</script>
