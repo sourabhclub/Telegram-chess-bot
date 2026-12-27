@@ -9,12 +9,14 @@ import json
 import re
 import time
 import os
+import threading
 from urllib.parse import quote
 
 from telegram import (
+    Bot,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
-    InlineQueryResultPhoto,
+    InlineQueryResultArticle,
     InputTextMessageContent,
     InputMediaPhoto,
     LinkPreviewOptions,
@@ -221,6 +223,8 @@ INVITE_ASSETS = MINI_APP_URL.split("?", 1)[0].rstrip("/") + "/"
 CARD_POLL_SECONDS = 12
 CARD_BATCH_SIZE = 12
 RESULT_CODES = {"1-0", "0-1", "1/2-1/2"}
+_CARD_WORKER_LOCK = threading.Lock()
+_CARD_WORKER = None
 
 
 def card_image(stage):
@@ -236,7 +240,7 @@ def inline_invite_keyboard(invite_id):
 
 
 async def inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Send an actual photo, not an article with a thumbnail."""
+    """Keep the proven single-tap article result; not a gallery or GIF picker."""
     query = update.inline_query
     try:
         from server import create_telegram_invite_for_user
@@ -244,14 +248,15 @@ async def inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         invite_id = await asyncio.to_thread(
             create_telegram_invite_for_user, user.id, user.username or "",
             user.first_name or "", user.last_name or "")
-        result = InlineQueryResultPhoto(
-            id="P" + invite_id,
-            photo_url=card_image("inline"),
-            thumbnail_url=card_image("inline"),
-            title="Chess Challenge",
+        result = InlineQueryResultArticle(
+            id="S" + invite_id,
+            title="♟ Chess Challenge",
             description="Play a match on Chess Arena",
-            caption="♟ CHESS ARENA — Chess Challenge\n"
+            thumbnail_url=card_image("inline"),
+            input_message_content=InputTextMessageContent(
+                "♟ CHESS ARENA — Chess Challenge\n"
                 + card_name(user.full_name) + "\nTime control: not set",
+                link_preview_options=LinkPreviewOptions(is_disabled=True)),
             reply_markup=inline_invite_keyboard(invite_id),
         )
         await query.answer([result], cache_time=0, is_personal=True)
@@ -272,28 +277,28 @@ def remember_card(invite_id, inline_id, owner_id, prefix):
                ON CONFLICT(invite_id) DO NOTHING""",
             (inline_id, int(prefix == "P"), "waiting" if prefix == "C" else "new",
              time.time(), invite_id, "tg:" + str(owner_id), time.time()-86400))
-        return cursor.rowcount
+        inserted = cursor.rowcount == 1
+    return inserted
 
 
 async def chosen_inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     chosen = update.chosen_inline_result
-    if not chosen:
-        return
-    if not chosen.inline_message_id or not re.fullmatch(
+    if not chosen or not chosen.inline_message_id or not re.fullmatch(
             r"[SACP][A-Za-z0-9_-]{16}", chosen.result_id):
-        logger.warning("Smart card feedback missing inline ID or invalid result format")
         return
     if not 1 <= len(chosen.inline_message_id) <= 512:
         return
     try:
-        registered = await asyncio.to_thread(remember_card, chosen.result_id[1:],
-                                chosen.inline_message_id, chosen.from_user.id, chosen.result_id[0])
-        logger.info("Smart card registration: %s", "inserted" if registered else "already registered or ownership/expiry check failed")
-        wake = context.application.bot_data.get("v77_card_wake")
-        if wake is not None:
-            wake.set()
+        inserted = await asyncio.to_thread(remember_card, chosen.result_id[1:],
+                                           chosen.inline_message_id, chosen.from_user.id, chosen.result_id[0])
+        logger.info("Smart card registration: %s", "inserted" if inserted else "existing or ineligible")
+        # Webhook request loops may end immediately after this handler. Wake
+        # an independent worker, never schedule recurring work on those loops.
+        worker = ensure_card_worker()
+        if worker:
+            worker[1].set()
     except Exception as exc:
-        logger.warning("Smart card registration unavailable (%s)", type(exc).__name__)
+        logger.info("Smart card registration unavailable (%s)", type(exc).__name__)
 
 
 async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -453,16 +458,18 @@ def permanently_unavailable(exc):
 
 
 async def edit_card(bot, row):
-    """One card gets one state transition. A failed photo leaves a working link."""
+    """One durable state transition, with a playable text/caption fallback."""
     target = card_target(row)
     if target == "finished" and row.get("result") not in RESULT_CODES:
-        return row["stage"], bool(row["animated"])  # History not durable yet.
+        return row["stage"], bool(row["animated"])  # Wait for durable history.
     caption, keyboard = v77_card_fields(row)
     args = dict(inline_message_id=row["inline_id"], reply_markup=keyboard)
     media = bool(row["animated"])
-    if target not in ("cancelled", "expired") and (media or row["stage"] == "new"):
-        asset = "waiting" if target in ("waiting", "configured") else target
+    asset = "waiting" if target in ("waiting", "configured") else target
+    if target not in ("cancelled", "expired"):
         try:
+            # Article result -> photo: retain the single-tap inline list.
+            # A previous failed conversion may be retried on the next state.
             await bot.edit_message_media(media=InputMediaPhoto(
                 media=card_image(asset), caption=caption), **args)
             return target, True
@@ -471,71 +478,139 @@ async def edit_card(bot, row):
                 return target, True
             if permanently_unavailable(exc):
                 raise
-            # URL/media permissions or older text-message edit behavior: edit
-            # the existing caption/text instead; do not break the join link.
-            logger.warning("Static card media edit rejected; trying caption/text fallback (%s)", type(exc).__name__)
+            logger.info("Smart card photo rejected; using text/caption fallback (%s)",
+                        card_error_kind(exc))
     try:
         if media:
             await bot.edit_message_caption(caption=caption, **args)
         else:
-            await bot.edit_message_text(text=caption,
-                link_preview_options=LinkPreviewOptions(is_disabled=True), **args)
+            preview = (LinkPreviewOptions(is_disabled=True)
+                       if target in ("cancelled", "expired") else
+                       LinkPreviewOptions(url=card_image(asset), prefer_large_media=True))
+            try:
+                await bot.edit_message_text(text=caption,
+                    link_preview_options=preview, **args)
+            except BadRequest as exc:
+                if not_changed(exc):
+                    return target, False
+                if permanently_unavailable(exc) or target in ("cancelled", "expired"):
+                    raise
+                await bot.edit_message_text(text=caption,
+                    link_preview_options=LinkPreviewOptions(is_disabled=True), **args)
     except BadRequest as exc:
         if not not_changed(exc):
             raise
-    if media and target not in ("cancelled", "expired"):
-        return row["stage"], media  # Retry rejected artwork on next bounded poll.
     return target, media
 
 
-async def v77_card_worker(application):
-    """Bounded polling in bot process only; no changes to socket or match paths."""
-    wake = application.bot_data["v77_card_wake"]
-    while True:
+def card_error_kind(exc):
+    """Useful diagnostics without inline IDs, tokens or request URLs."""
+    if isinstance(exc, BadRequest):
+        msg = str(exc).lower()
+        for fragments, label in (
+            (("failed to get http url", "wrong file identifier", "wrong type of the web page",
+              "webpage_curl_failed", "wrong file", "failed to get http"), "photo-fetch"),
+            (("no media", "media not allowed", "cannot change", "can't change", "message is not a media"), "media-rejected"),
+            (("there is no text", "message text is empty", "message is not a text"), "text-rejected"),
+            (("message to edit not found", "message can't be edited", "inline message id is invalid"), "not-editable"),
+        ):
+            if any(x in msg for x in fragments):
+                return label
+    code = getattr(exc, "sqlstate", None) or getattr(exc, "pgcode", None)
+    if code and re.fullmatch(r"[A-Z0-9]{5}", str(code)):
+        return type(exc).__name__ + "/" + str(code)
+    return type(exc).__name__
+
+
+async def v77_card_worker(bot, wake, stop):
+    """Run on the worker's own event loop and Telegram HTTP client."""
+    first_ok = False
+    last_db_error = None
+    while not stop.is_set():
         wake.clear()
         try:
             rows = await asyncio.to_thread(pending_cards)
+            if not first_ok or last_db_error:
+                logger.info("Smart card worker DB check OK")
+                first_ok = True
+                last_db_error = None
             for row in rows:
+                if stop.is_set():
+                    break
                 try:
-                    stage, media = await edit_card(application.bot, row)
+                    stage, media = await edit_card(bot, row)
                     await asyncio.to_thread(mark_card, row, stage, media)
                     if stage != row["stage"]:
-                        logger.info("Smart card stage: %s -> %s (photo=%s)", row["stage"], stage, media)
+                        logger.info("Smart card transition: %s -> %s (photo=%s)",
+                                    row["stage"], stage, media)
                 except RetryAfter as exc:
                     delay = exc.retry_after
-                    # No wakeup may bypass Telegram's rate limit.
-                    await asyncio.sleep(max(1, delay.total_seconds() if hasattr(delay, "total_seconds") else float(delay)))
+                    delay = delay.total_seconds() if hasattr(delay, "total_seconds") else float(delay)
+                    logger.info("Smart card worker rate limited; delaying edits")
+                    # New chosen results cannot bypass Telegram's retry delay.
+                    await asyncio.to_thread(stop.wait, max(1, delay))
                     break
                 except Exception as exc:
-                    logger.info("Smart card update deferred (%s)", type(exc).__name__)
+                    logger.warning("Smart card update deferred (%s)", card_error_kind(exc))
                     stage = "unavailable" if permanently_unavailable(exc) else row["stage"]
                     await asyncio.to_thread(mark_card, row, stage, bool(row["animated"]))
                 await asyncio.sleep(.2)
-        except asyncio.CancelledError:
-            raise
         except Exception as exc:
-            logger.info("Smart card check deferred (%s)", type(exc).__name__)
+            kind = card_error_kind(exc)
+            if kind != last_db_error:
+                logger.warning("Smart card DB check deferred (%s)", kind)
+                last_db_error = kind
+        if not stop.is_set():
+            await asyncio.to_thread(wake.wait, CARD_POLL_SECONDS)
+
+
+async def _card_client(wake, stop):
+    # Do not borrow application.bot: its HTTP session may belong to a
+    # different event loop (especially in a custom Flask webhook launcher).
+    async with Bot(token=BOT_TOKEN) as bot:
+        logger.info("Smart card worker ready")
+        await v77_card_worker(bot, wake, stop)
+
+
+def _card_thread_main(wake, stop):
+    logger.info("Smart card worker started")
+    while not stop.is_set():
         try:
-            await asyncio.wait_for(wake.wait(), timeout=CARD_POLL_SECONDS)
-            await asyncio.sleep(.5)  # Coalesce bursts of chosen results.
-        except asyncio.TimeoutError:
-            pass
+            asyncio.run(_card_client(wake, stop))
+        except Exception as exc:
+            logger.warning("Smart card client restart (%s)", card_error_kind(exc))
+            stop.wait(CARD_POLL_SECONDS)
+    logger.info("Smart card worker stopped")
+
+
+def ensure_card_worker():
+    """One daemon per bot process; independent of PTB post_init execution."""
+    global _CARD_WORKER
+    with _CARD_WORKER_LOCK:
+        if _CARD_WORKER and _CARD_WORKER[0].is_alive():
+            return _CARD_WORKER
+        if not BOT_TOKEN:
+            return None
+        wake, stop = threading.Event(), threading.Event()
+        thread = threading.Thread(target=_card_thread_main, args=(wake, stop),
+                                  name="arena-smart-card", daemon=True)
+        _CARD_WORKER = (thread, wake, stop)
+        thread.start()
+        return _CARD_WORKER
 
 
 async def v77_card_start(application):
-    application.bot_data["v77_card_wake"] = asyncio.Event()
-    application.bot_data["v77_card_task"] = asyncio.create_task(v77_card_worker(application))
+    ensure_card_worker()
 
 
 async def v77_card_stop(application):
-    task = application.bot_data.pop("v77_card_task", None)
-    if task:
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
-    application.bot_data.pop("v77_card_wake", None)
+    with _CARD_WORKER_LOCK:
+        worker = _CARD_WORKER
+        if worker:
+            worker[2].set()
+            worker[1].set()
+    if worker:
+        await asyncio.to_thread(worker[0].join, 2)
 
 
 def build_application() -> Application:
@@ -550,6 +625,8 @@ def build_application() -> Application:
     application.add_handler(ChosenInlineResultHandler(chosen_inline_game_card))
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, menu_text))
     application.add_error_handler(error_handler)
+    # Also start when a custom launcher calls initialize/start directly.
+    ensure_card_worker()
     return application
 
 
