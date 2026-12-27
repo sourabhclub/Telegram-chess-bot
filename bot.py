@@ -3,6 +3,7 @@
 The inline card opens the existing Mini App invite and is updated independently
 of the game using already persisted challenge and history data.
 """
+from html import escape
 import logging
 import asyncio
 import json
@@ -254,8 +255,9 @@ async def inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             description="Play a match on Chess Arena",
             thumbnail_url=card_image("inline"),
             input_message_content=InputTextMessageContent(
-                "♟ CHESS ARENA — Chess Challenge\n"
-                + card_name(user.full_name) + "\nTime control: not set",
+                "<b>♛ Open Challenge</b>\n\n"
+                + bold_name(user.full_name) + "\n\n<i>◷ Awaiting match settings</i>",
+                parse_mode="HTML",
                 link_preview_options=LinkPreviewOptions(is_disabled=True)),
             reply_markup=inline_invite_keyboard(invite_id),
         )
@@ -343,10 +345,30 @@ def control_label(row):
         return "Time control: not set"
 
 
+def bold_name(value):
+    return "<b>" + escape(card_name(value)) + "</b>"
+
+
+def premium_control(row):
+    label = control_label(row)
+    if label == "Time control: not set":
+        return escape(label)
+    control, _, mode = label.partition(" · ")
+    # Standard chess speed categories use estimated duration (40 moves).
+    match = re.fullmatch(r"(\d+)\s*\+\s*(\d+)", control)
+    category = ""
+    if match:
+        minutes, increment = map(int, match.groups())
+        seconds = minutes * 60 + increment * 40
+        category = "Bullet" if seconds < 180 else "Blitz" if seconds < 600 else "Rapid" if seconds < 3600 else "Classical"
+    return "<b>" + escape(control) + "</b>" + (" | " + category if category else "") + (" · " + escape(mode) if mode else "")
+
+
 def waiting_caption(row):
-    return ("♟ CHESS ARENA — Chess Challenge\n"
-            + card_name(row.get("owner_name")) + rating_label(row.get("owner_rating"))
-            + "\n" + control_label(row) + "\nWaiting for opponent")
+    configured = card_target(row) == "configured"
+    return ("<b>♛ " + ("Challenge Ready" if configured else "Open Challenge") + "</b>\n\n"
+            + bold_name(row.get("owner_name")) + rating_label(row.get("owner_rating"))
+            + "\n\n" + (premium_control(row) + "\n\n<i>Waiting for opponent…</i>" if configured else "<i>◷ Awaiting match settings</i>"))
 
 
 def card_target(row):
@@ -364,7 +386,7 @@ def v77_card_fields(row):
     if target in ("waiting", "configured"):
         return waiting_caption(row), inline_invite_keyboard(invite_id)
     if target in ("cancelled", "expired"):
-        return "♟ CHESS ARENA\nChallenge " + target + ".", None
+        return "<b>♛ Chess Challenge</b>\n\n<i>Challenge " + target + ".</i>", None
 
     # Live colors come from the durable game's white/black tokens, not the
     # invite creator's seat. No extra player lookup or per-move engine work.
@@ -393,18 +415,17 @@ def v77_card_fields(row):
         b, br = row.get("opponent_name"), row.get("opponent_rating")
     a, b = card_name(a), card_name(b)
     result = row.get("result")
-    title = ("MATCH LIVE" if target == "started" else
-             "DRAW" if result == "1/2-1/2" else
-             a + " wins" if result == "1-0" and known else
-             b + " wins" if result == "0-1" and known else "MATCH COMPLETED")
-    caption = ("♟ CHESS ARENA — " + title + "\n"
-               + ("⚪ " if known else "") + a + rating_label(ar) + "\n"
-               + ("⚫ " if known else "") + b + rating_label(br) + "\n"
-               + control_label(row))
-    if target == "started":
-        return caption, InlineKeyboardMarkup([[InlineKeyboardButton("▶ Watch Match", url=card_link(invite_id))]])
+    live = target == "started"
+    title = "● Match in Progress" if live else "♛ Match Drawn" if result == "1/2-1/2" else "♛ Match Completed"
+    caption = ("<b>" + title + "</b>\n\n"
+               + ("♔ " if known else "") + bold_name(a) + rating_label(ar) + ("  🏆" if not live and known and result == "1-0" else "") + "\n"
+               + ("♚ " if known else "") + bold_name(b) + rating_label(br) + ("  🏆" if not live and known and result == "0-1" else "") + "\n\n")
+    if live:
+        return caption + premium_control(row), InlineKeyboardMarkup([[InlineKeyboardButton("▶ Watch Match", url=card_link(invite_id))]])
     if result in RESULT_CODES:
-        caption += "\nResult: " + result
+        score, outcome = {"1-0": ("1 — 0", "White wins"), "0-1": ("0 — 1", "Black wins"), "1/2-1/2": ("½ — ½", "Draw")}[result]
+        caption += "<b>" + score + "</b> · " + outcome + "\n\n"
+    caption += premium_control(row)
     return caption, InlineKeyboardMarkup([
         [InlineKeyboardButton("▶ Review Game", url=card_link(invite_id))],
         [InlineKeyboardButton("Copy PGN", url=card_link(invite_id, "pgn")),
@@ -465,13 +486,15 @@ async def edit_card(bot, row):
     caption, keyboard = v77_card_fields(row)
     args = dict(inline_message_id=row["inline_id"], reply_markup=keyboard)
     media = bool(row["animated"])
-    asset = "waiting" if target in ("waiting", "configured") else target
+    # Before settings: brand/challenge artwork. After settings: waiting artwork.
+    # Preserve live and finished assets; the selection thumbnail is unchanged.
+    asset = {"waiting": "inline", "configured": "waiting"}.get(target, target)
     if target not in ("cancelled", "expired"):
         try:
             # Article result -> photo: retain the single-tap inline list.
             # A previous failed conversion may be retried on the next state.
             await bot.edit_message_media(media=InputMediaPhoto(
-                media=card_image(asset), caption=caption), **args)
+                media=card_image(asset), caption=caption, parse_mode="HTML"), **args)
             return target, True
         except BadRequest as exc:
             if not_changed(exc):
@@ -482,20 +505,20 @@ async def edit_card(bot, row):
                         card_error_kind(exc))
     try:
         if media:
-            await bot.edit_message_caption(caption=caption, **args)
+            await bot.edit_message_caption(caption=caption, parse_mode="HTML", **args)
         else:
             preview = (LinkPreviewOptions(is_disabled=True)
                        if target in ("cancelled", "expired") else
                        LinkPreviewOptions(url=card_image(asset), prefer_large_media=True))
             try:
-                await bot.edit_message_text(text=caption,
+                await bot.edit_message_text(text=caption, parse_mode="HTML",
                     link_preview_options=preview, **args)
             except BadRequest as exc:
                 if not_changed(exc):
                     return target, False
                 if permanently_unavailable(exc) or target in ("cancelled", "expired"):
                     raise
-                await bot.edit_message_text(text=caption,
+                await bot.edit_message_text(text=caption, parse_mode="HTML",
                     link_preview_options=LinkPreviewOptions(is_disabled=True), **args)
     except BadRequest as exc:
         if not not_changed(exc):
