@@ -25,6 +25,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 
 from flask import jsonify, request
 from telegram import Update
+from telegram.error import NetworkError, RetryAfter
 
 from server import app, socketio, create_telegram_invite_for_user, rate_allowed, abuse_notice
 from bot import BOT_TOKEN, MINI_APP_URL, build_application
@@ -78,35 +79,63 @@ def _valid_configuration() -> bool:
 
 
 async def _initialize_bot() -> None:
-    """Initialize Telegram in the background; mark ready only after all stages succeed."""
+    """Retry transient Telegram startup failures; never duplicate a started app."""
     global bot_application, bot_start_error, bot_start_seconds
     started = time.monotonic()
-    try:
-        logger.info("Telegram startup: building application")
-        bot_application = build_application()
-
-        logger.info("Telegram startup: initializing application")
-        await bot_application.initialize()
-
-        logger.info("Telegram startup: starting application")
-        await bot_application.start()
-
-        logger.info("Telegram startup: registering webhook")
-        await bot_application.bot.set_webhook(
-            url=PUBLIC_BASE_URL + WEBHOOK_PATH,
-            secret_token=WEBHOOK_SECRET,
-            allowed_updates=Update.ALL_TYPES,
-            drop_pending_updates=False,
-        )
-
-        bot_start_error = None
-        bot_start_seconds = round(time.monotonic() - started, 3)
-        bot_ready.set()
-        logger.info("Telegram initialization completed in %.3f seconds", bot_start_seconds)
-        logger.info("Telegram bot is READY; webhook registered at %s", PUBLIC_BASE_URL + WEBHOOK_PATH)
-    except Exception as exc:
-        bot_start_error = "initialization_failed"
-        logger.error("Telegram bot initialization failed (%s)", type(exc).__name__)
+    initialized = False
+    running = False
+    for attempt in range(6):
+        try:
+            if bot_application is None:
+                bot_application = build_application()
+            if not initialized:
+                await bot_application.initialize()
+                initialized = True
+            if not running:
+                await bot_application.start()
+                running = True
+            await bot_application.bot.set_webhook(
+                url=PUBLIC_BASE_URL + WEBHOOK_PATH,
+                secret_token=WEBHOOK_SECRET,
+                allowed_updates=Update.ALL_TYPES,
+                drop_pending_updates=False,
+            )
+            bot_start_error = None
+            bot_start_seconds = round(time.monotonic() - started, 3)
+            bot_ready.set()
+            logger.info("Telegram bot is READY after %.3fs", bot_start_seconds)
+            return
+        except Exception as exc:
+            bot_start_error = "initialization_failed"
+            logger.warning("Telegram startup attempt %s failed (%s)", attempt + 1, type(exc).__name__)
+            transient = isinstance(exc, (NetworkError, RetryAfter, OSError, asyncio.TimeoutError))
+            if not transient or attempt == 5:
+                break
+            # Keep a healthy running app if webhook registration alone failed.
+            # A partly initialized app is rebuilt only after best-effort cleanup.
+            if not running and bot_application is not None:
+                try:
+                    if bot_application.running:
+                        await bot_application.stop()
+                    await bot_application.shutdown()
+                except Exception:
+                    logger.warning("Telegram startup cleanup deferred")
+                bot_application = None
+                initialized = False
+            delay = min(30, 2 ** (attempt + 1))
+            if isinstance(exc, RetryAfter):
+                retry = exc.retry_after
+                delay = max(delay, retry.total_seconds() if hasattr(retry, "total_seconds") else float(retry))
+            await asyncio.sleep(delay)
+    if bot_application is not None:
+        try:
+            if bot_application.running:
+                await bot_application.stop()
+            await bot_application.shutdown()
+        except Exception:
+            logger.warning("Telegram final startup cleanup deferred")
+    bot_application = None
+    logger.error("Telegram startup unavailable; web chess remains available")
 
 
 @app.post(WEBHOOK_PATH)

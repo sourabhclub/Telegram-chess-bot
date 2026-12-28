@@ -264,7 +264,10 @@ async def inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         await query.answer([result], cache_time=0, is_personal=True)
     except Exception as exc:
         logger.warning("Could not create inline private invitation (%s)", type(exc).__name__)
-        await query.answer([], cache_time=0, is_personal=True)
+        try:
+            await query.answer([], cache_time=0, is_personal=True)
+        except Exception as answer_error:
+            logger.info("Inline query answer unavailable (%s)", type(answer_error).__name__)
 
 
 def remember_card(invite_id, inline_id, owner_id, prefix):
@@ -368,6 +371,8 @@ def waiting_caption(row):
     configured = card_target(row) == "configured"
     return ("<b>♛ " + ("Challenge Ready" if configured else "Open Challenge") + "</b>\n\n"
             + bold_name(row.get("owner_name")) + rating_label(row.get("owner_rating"))
+            + ("\n<i>Settings by</i> " + bold_name(row.get("opponent_name")) + rating_label(row.get("opponent_rating"))
+               if configured and row.get("settings_setter") and row.get("settings_setter") == row.get("opponent_token") and row.get("opponent_name") else "")
             + "\n\n" + (premium_control(row) + "\n\n<i>Waiting for opponent…</i>" if configured else "<i>◷ Awaiting match settings</i>"))
 
 
@@ -434,7 +439,7 @@ def v77_card_fields(row):
 
 
 PENDING_CARDS_SQL = """SELECT a.invite_id,a.inline_id,a.animated,a.stage,i.status,
-  i.created,i.settings_json,i.owner_token,i.opponent_token,
+  i.created,i.settings_json,i.settings_setter,i.owner_token,i.opponent_token,
   po.username AS owner_name,po.rating AS owner_rating,
   pp.username AS opponent_name,pp.rating AS opponent_rating,
   h.white_name,h.black_name,h.result,h.white_rating,h.black_rating,
@@ -622,6 +627,13 @@ def ensure_card_worker():
         return _CARD_WORKER
 
 
+def wake_card_worker():
+    """Nonblocking hint; retain polling as a fallback across processes."""
+    worker = _CARD_WORKER
+    if worker and worker[0].is_alive():
+        worker[1].set()
+
+
 async def v77_card_start(application):
     ensure_card_worker()
 
@@ -637,7 +649,7 @@ async def v77_card_stop(application):
 
 
 def build_application() -> Application:
-    application = Application.builder().token(BOT_TOKEN).post_init(v77_card_start).post_shutdown(v77_card_stop).build()
+    application = Application.builder().token(BOT_TOKEN).concurrent_updates(3).post_init(v77_card_start).post_shutdown(v77_card_stop).build()
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("help", help_command))
     application.add_handler(CommandHandler("play", play))

@@ -1,4 +1,5 @@
 import os
+import sys
 import json
 import hmac
 import hashlib
@@ -312,6 +313,7 @@ def secure_event(event):
                 if not token or SID_EXPIRES.get(sid, float('inf')) <= time.time():
                     emit('error_message', {'message': 'Session expired or unavailable. Reopen Chess Arena.'})
                     if token:
+                        emit('session_invalid', {'message': 'Session expired. Reopen Chess Arena.'})
                         socketio.server.disconnect(sid, namespace='/')
                     return {'ok': False, 'message': 'Session unavailable.'}
             try:
@@ -1489,13 +1491,25 @@ def register_player(data):
     app.logger.info('Player registration storage completed in %.3fs', time.monotonic() - started)
     v76_ensure_fairplay_worker()
     with STATE_LOCK:
+        # Storage may complete after the transport disappeared. Never let a
+        # stale registration replace a newly reconnected player.
+        if not socketio.server.manager.is_connected(sid, '/'):
+            return
         if sid in SID_TOKENS:
             emit('error_message', {'message': 'Session already registered.'})
             return
         old_sid = SESSIONS.get(token)
         if old_sid and old_sid != sid:
+            # An older pending transport may finish its DB lookup after a newer
+            # transport has already registered. Do not kick the newer session.
+            if SOCKET_CONNECTIONS.get(sid, 0) < SOCKET_CONNECTIONS.get(old_sid, 0):
+                emit('session_replaced', {})
+                socketio.server.disconnect(sid, namespace='/')
+                return
             SID_TOKENS.pop(old_sid, None)
             SID_EXPIRES.pop(old_sid, None)
+            # Explicit replacement differs from a transient network failure.
+            socketio.emit('session_replaced', {}, to=old_sid)
             socketio.server.disconnect(old_sid, namespace='/')
         SESSIONS[token] = sid
         SID_TOKENS[sid] = token
@@ -2726,6 +2740,12 @@ def telegram_invite_create():
 def _notify_invite_changed(invite_id, skip_sid=None):
     # Only a refresh hint; no identity, session or game data is broadcast.
     socketio.emit('private_invite_changed', {'invite_id': invite_id}, to='invite:' + invite_id, skip_sid=skip_sid)
+    # The combined Render launcher shares the card worker. Wake it on committed
+    # invitation changes, without a new DB read or blocking a gameplay event.
+    worker_module = sys.modules.get('bot')
+    wake = getattr(worker_module, 'wake_card_worker', None)
+    if wake is not None:
+        wake()
 
 
 def v72_publish_invite_state(invite, view, skip_sid=None):

@@ -233,19 +233,6 @@ body {
 
 
 /* Theme system: only UI surfaces change; the original chessboard square and piece rules remain untouched. */
-:root[data-theme="dark"]{--cream:#202b39;--paper:#293747;--sage:#78966a;--sage-dark:#91b47f;--sage-pale:#354653;--ink:#edf2f6;--muted:#b1bfca;--line:#405365;--shadow:0 3px 14px rgba(0,0,0,.22)}
-:root[data-theme="dark"] body,:root[data-theme="dark"] #panel{background:var(--cream);color:var(--ink)}
-:root[data-theme="dark"] .app-header,:root[data-theme="dark"] .page-top,:root[data-theme="dark"] #drawer,:root[data-theme="dark"] #panel,:root[data-theme="dark"] .player-card,:root[data-theme="dark"] #gameSettingsCard,:root[data-theme="dark"] #lobbyRequestCard,:root[data-theme="dark"] #drawPrompt,:root[data-theme="dark"] .game-card,:root[data-theme="dark"] .request-card,:root[data-theme="dark"] .create-card,:root[data-theme="dark"] #moves,:root[data-theme="dark"] #chatLog,:root[data-theme="dark"] #pgnBox{background:var(--paper);color:var(--ink);border-color:var(--line)}
-:root[data-theme="dark"] #status,:root[data-theme="dark"] .clock,:root[data-theme="dark"] .player-clock,:root[data-theme="dark"] #settingsBtn,:root[data-theme="dark"] #tabs,:root[data-theme="dark"] .filter-tabs,:root[data-theme="dark"] .rank-palette,:root[data-theme="dark"] .game-thumb,:root[data-theme="dark"] .player-avatar{background:#344657;color:var(--ink);border-color:#4b6072}
-:root[data-theme="dark"] #bottom,:root[data-theme="dark"] .page-nav{background:#263545;border-color:#405365}
-:root[data-theme="dark"] #bottom button,:root[data-theme="dark"] .page-nav button,:root[data-theme="dark"] .icon-btn{color:#e7edf2!important}
-:root[data-theme="dark"] #drawer .item,:root[data-theme="dark"] #panelContent .row,:root[data-theme="dark"] .lobby-field,:root[data-theme="dark"] #drawer header{border-color:#405365;color:var(--ink)}
-:root[data-theme="dark"] input,:root[data-theme="dark"] select,:root[data-theme="dark"] #lobbyGreeting{background:#202d3a;color:#f0f4f7;border-color:#536779}
-:root[data-theme="dark"] .sideChoices button,:root[data-theme="dark"] .lobby-color-options button,:root[data-theme="dark"] .modalActions .secondary,:root[data-theme="dark"] .lobby-modal-actions .secondary,:root[data-theme="dark"] button.secondary{background:#354858;color:#edf2f6;border-color:#536779}
-:root[data-theme="dark"] .sideChoices button.selected,:root[data-theme="dark"] .lobby-color-options button.selected{background:#3b5748;border-color:#8caf78;color:#e6f2df}
-:root[data-theme="dark"] .result-banner{background:#344c3b;color:#d9f0d2}
-:root[data-theme="dark"] #gameSettingsModal,:root[data-theme="dark"] #lobbyRequestModal{background:rgba(5,12,20,.72)}
-:root[data-theme="dark"] .online-pill{background:#344657;color:#dce5eb;border-color:#4b6072}
 
 
 /* Approved compact mobile layout: controls sit above the opponent card.
@@ -393,7 +380,6 @@ body {
 .replay-move{background:#f0f2e9;color:var(--ink);padding:7px 9px;margin:0;min-height:36px;font-weight:600;border:1px solid transparent}
 .replay-move.active{background:var(--sage);color:#fff}.replay-move-number{color:var(--muted);font-size:11px;align-self:center;margin-left:3px}
 .replay-pgn{margin:12px 14px 20px;background:var(--paper);border:1px solid var(--line);border-radius:13px;padding:12px;color:var(--ink)}.replay-pgn summary{font-weight:700;cursor:pointer}.replay-pgn pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.5}
-:root[data-theme="dark"] .replay-move{background:#354653;color:#f2f4f6}:root[data-theme="dark"] .replay-move.active{background:var(--sage);color:#fff}
 
 
 
@@ -691,7 +677,6 @@ body.v75-moves-panel #bottom{display:none!important}
 #replayBoard .square.last{background:#cdd26a!important}
 #replayBoard .square.last.check{background:radial-gradient(circle at 50% 50%,#f04d47 8%,rgba(221,65,54,.87) 35%,rgba(190,47,41,.40) 63%,rgba(190,47,41,0) 100%),var(--arena-square-base)!important}
 .replay-progress[data-check="true"]{color:#ba5148}
-:root[data-theme="dark"] .replay-progress[data-check="true"]{color:#ffac9e}
 /* Match result: restrained forest / antique gold, compact and mobile-first. */
 #resultModal{padding:12px;background:rgba(5,15,11,.76);backdrop-filter:none}
 #resultModal .result-modal-card{--result-accent:#dfc487;--result-line:#3b5143;width:min(100%,490px);max-height:calc(100dvh - 24px);padding:19px 18px 16px;overflow:auto;overscroll-behavior:contain;border:1px solid #5c654c;border-radius:21px;background:radial-gradient(ellipse at top,#294336 0,#17271f 45%,#121e19 100%);box-shadow:0 18px 44px #0007;color:#f4f3e9;text-align:left}
@@ -735,7 +720,6 @@ body.v75-moves-panel #bottom{display:none!important}
 @media(max-height:560px){#resultModal .result-modal-card{padding-top:12px;padding-bottom:12px}#resultModal .result-modal-kicker{margin-bottom:8px}#resultModal .result-hero{margin-bottom:10px}#resultModal .result-players{padding-top:9px;padding-bottom:9px;margin-bottom:8px}#resultModal .result-stats{margin-bottom:8px;padding:7px 0}}
 /* Menu: premium profile panel, original navigation actions, theme-aware rows. */
 :root[data-theme] #drawer{--drawer-bg:#f5f2e9;--drawer-ink:#27372f;--drawer-muted:#65766a;--drawer-line:#dce1d4;--drawer-row:#fffdf7;--drawer-icon:#e5ecdc;background:var(--drawer-bg);color:var(--drawer-ink);width:min(88vw,390px);padding:11px 12px calc(72px + env(safe-area-inset-bottom));border-right:1px solid var(--drawer-line);box-shadow:0 0 0 100vw #07130b80,8px 0 32px #0004}
-:root[data-theme="dark"] #drawer{--drawer-bg:#202b39;--drawer-ink:#edf2f6;--drawer-muted:#aebfc5;--drawer-line:#405365;--drawer-row:#293747;--drawer-icon:#394d4b}
 #drawer .drawer-top{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:42px;margin:0 2px 8px}
 #drawer .drawer-brand{display:flex;align-items:center;gap:7px;font-size:17px;font-weight:850;letter-spacing:-.15px;color:var(--drawer-ink);min-width:0}
 #drawer .drawer-brand span{color:#78966a;font-size:24px;line-height:1}
@@ -753,7 +737,6 @@ body.v75-moves-panel #bottom{display:none!important}
 :root[data-theme] #drawer .drawer-entry.item:active{background:var(--drawer-icon)}
 #drawer .drawer-entry+.drawer-entry{border-top:1px solid var(--drawer-line)!important}
 #drawer .drawer-icon{flex:0 0 29px;width:29px;height:29px;display:grid;place-items:center;background:var(--drawer-icon);border-radius:7px;color:#58794f;font-size:16px;line-height:1}
-:root[data-theme="dark"] #drawer .drawer-icon{color:#b3cda1}
 #drawer .drawer-entry-label{flex:1;min-width:0}
 #drawer .drawer-chevron{font-size:22px;line-height:1;color:var(--drawer-muted);margin-left:auto}
 #drawer .drawer-state{color:var(--drawer-muted);font-size:12px;font-weight:750;white-space:nowrap;max-width:45%;overflow:hidden;text-overflow:ellipsis}
@@ -930,7 +913,110 @@ body.v75-moves-panel #bottom{display:none!important}
 #v78CoachPage .ca806-actions button{width:auto;white-space:nowrap}
 #v78CoachPage #ca806Replay:disabled{opacity:.45}
 #v78CoachPage #v78CoachVoiceStatus:empty{display:none}
-</style><style id="ca807Layout">#analysisView #v6Verdict{box-sizing:border-box;flex:0 0 100px!important;width:100px!important;min-width:100px!important;max-width:100px!important;line-height:16px;height:26px;text-align:center}#v78CoachPage .v8041-coach-body{align-items:start}#v78CoachPage #v79Avatar{align-self:start;overflow:visible}#v78CoachPage #v79Portrait{height:auto;object-fit:contain}#v78CoachPage .v8041-coach-copy{overflow-y:auto;min-width:0}#v78CoachPage .v78-coach-person{flex-wrap:wrap;gap:4px}#v78CoachPage .ca806-actions{max-width:100%;flex-wrap:wrap} </style></head>
+</style><style id="ca807Layout">#analysisView #v6Verdict{box-sizing:border-box;flex:0 0 100px!important;width:100px!important;min-width:100px!important;max-width:100px!important;line-height:16px;height:26px;text-align:center}#v78CoachPage .v8041-coach-body{align-items:start}#v78CoachPage #v79Avatar{align-self:start;overflow:visible}#v78CoachPage #v79Portrait{height:auto;object-fit:contain}#v78CoachPage .v8041-coach-copy{overflow-y:auto;min-width:0}#v78CoachPage .v78-coach-person{flex-wrap:wrap;gap:4px}#v78CoachPage .ca806-actions{max-width:100%;flex-wrap:wrap} </style><style id="ca81AnalysisTheme">
+/* V8.1 approved Analysis palette. Scoped to Analysis only; never style board squares, pieces or arrows. */
+#botPage:has(#analysisView[style*="block"]){
+ --bot-bg:#101916;--bot-panel:#1e3227;--bot-panel-2:#263c2e;--bot-line:#435b46;
+ --bot-text:#f1f2e9;--bot-muted:#afc0b0;--bot-green:#a5bd88;--bot-green-soft:#304735;
+ background:#101916;color:var(--bot-text);
+}
+#botPage:has(#analysisView[style*="block"]) .bot-top{background:#17261f;border-color:#3b5142;color:#f1f2e9}
+#botPage:has(#analysisView[style*="block"]) #botPageTitle{color:#d9c58b}
+#analysisView{--a81-bg:#101916;--a81-panel:#1e3227;--a81-panel-soft:#233a2b;--a81-inner:#15281e;--a81-line:#435b46;--a81-text:#f1f2e9;--a81-muted:#afc0b0;--a81-gold:#d9c58b;--a81-sage:#a6c488;--a81-ivory:#e9e9d7;--a81-black:#8da99a;color:var(--a81-text)}
+#botPage #analysisView .analysis-panel-card,#botPage #analysisView .analysis-import-card,#botPage #analysisView .analysis-result-banner{background:linear-gradient(150deg,#23382b,#1c2e24)!important;border-color:var(--a81-line)!important;color:var(--a81-text)!important}
+#botPage #analysisView .analysis-commentary{background:var(--a81-inner)!important;border-color:var(--a81-line)!important;color:var(--a81-text)!important}
+#botPage #analysisView .analysis-panel-card h3,#botPage #analysisView .analysis-result-copy strong,#botPage #analysisView .analysis-result-icon{color:var(--a81-gold)}
+#botPage #analysisView .position-review-heading h3{color:var(--a81-text)}
+#botPage #analysisView .analysis-result-copy span,#botPage #analysisView .pro-note,#botPage #analysisView .bot-muted-note,#botPage #analysisView .analysis-arrow-legend,#botPage #analysisView .analysis-import-status,#botPage #analysisView .position-review-tools,#botPage #analysisView .analysis-commentary p{color:var(--a81-muted)}
+#botPage #analysisView .analysis-score-pill{background:#182b21;border-color:#685f45;color:var(--a81-gold)}
+#botPage #analysisView .analysis-tabs button,#botPage #analysisView .analysis-move-controls button,#botPage #analysisView .analysis-flip-btn,#botPage #analysisView .pro-controls button,#botPage #analysisView .v6-review-tools button,#botPage #analysisView .v75-review-tools button,#botPage #analysisView .v6-compare-nav button,#botPage #analysisView .v76-analysis-toolbar button,#botPage #analysisView .analysis-import-actions button,#botPage #analysisView .analysis-import-card button,#botPage #analysisView #analysisCriticalList button,#botPage #analysisView #v781PositionTools button,#botPage #analysisView .analysis-empty button,#botPage #analysisView .analysis-file-button,#botPage #analysisView .bot-analysis-action,#botPage #analysisView #v7ShareAnalysis{
+ background:#294131;color:var(--a81-text);border:1px solid #50694f;box-shadow:none
+}
+#botPage #analysisView .analysis-tabs button.active,#botPage #analysisView .analysis-import-actions button:not(.secondary),#botPage #analysisView .analysis-empty button:not(.secondary){
+ background:var(--a81-gold);color:#18251b;border-color:#e6d29a
+}
+#botPage #analysisView #v6AutoReview,#botPage #analysisView #v78CoachBtn,#botPage #analysisView #analysisRunBtn{background:#354633;color:var(--a81-gold);border:1px solid #9a895f}
+#botPage #analysisView #v78VisionBtn.active{background:#3b5239;border-color:var(--a81-gold);color:var(--a81-gold)}
+#botPage #analysisView button:focus-visible,#botPage #analysisView input:focus-visible,#botPage #analysisView select:focus-visible,#botPage #analysisView textarea:focus-visible,#botPage #analysisView summary:focus-visible{outline:2px solid var(--a81-gold);outline-offset:2px}
+#botPage #analysisView button:disabled{opacity:.48}
+#botPage #analysisView .v76-analysis-toolbar select,#botPage #analysisView .pro-controls select,#botPage #analysisView #analysisPracticeMove,#botPage #analysisView #pgnText{background:#14271c;border-color:#4a644b;color:var(--a81-text)}
+#botPage #analysisView .analysis-empty{background:#1e3327;border-color:#536d50;color:var(--a81-muted)}
+#botPage #analysisView .analysis-pgn{background:#14271c;border-color:#415940;color:var(--a81-text)}
+#botPage #analysisView .analysis-graph{background:linear-gradient(180deg,#243c2c,#14271c);border-color:#415940}
+#botPage #analysisView .analysis-graph line{stroke:#566e57}
+#botPage #analysisView .analysis-graph polyline{stroke:var(--a81-gold)}
+#botPage #analysisView .analysis-row{background:#1a2e22;border-color:#3e5741;color:var(--a81-text)}
+#botPage #analysisView .analysis-row strong{color:var(--a81-sage)}
+#botPage #analysisView .analysis-row:active{background:#304b35}
+#botPage #analysisView .v6-compare button{background:#23382a;border-color:#55704e;color:var(--a81-text)}
+#botPage #analysisView .v6-compare button:last-child{background:#233e32;border-color:#72917b}
+#botPage #analysisView .v6-timeline{background:#12241a}
+#botPage #analysisView .v6-timeline input,#botPage #analysisView #v6TimelineRange,#botPage #analysisView .pro-progress{accent-color:var(--a81-gold)}
+#botPage #analysisView .v804-analysis-settings{background:#1e3327;border-color:#435b46;color:var(--a81-text)}
+#botPage #analysisView .v804-analysis-settings summary,#botPage #analysisView .v78-story summary{color:var(--a81-gold)}
+/* Accuracy: preserve --accuracy set by the actual engine. */
+#botPage #analysisView #userAccuracyRing{--ring-color:var(--a81-ivory)}
+#botPage #analysisView #botAccuracyRing{--ring-color:var(--a81-black)!important}
+#botPage #analysisView .accuracy-ring{background:conic-gradient(var(--ring-color,var(--a81-sage)) calc(var(--accuracy,0)*1%),#344b3d 0)}
+#botPage #analysisView .accuracy-ring:before{background:#14271e}
+#botPage #analysisView .accuracy-ring strong{color:var(--a81-gold);font-variant-numeric:tabular-nums}
+#botPage #analysisView .accuracy-item span{color:var(--a81-text);font-weight:650}
+#botPage #analysisView .accuracy-rings-large{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+#botPage #analysisView .accuracy-rings-large .accuracy-item{border:1px solid #3d5542;background:#172b20;border-radius:12px;padding:9px 5px}
+#botPage #analysisView .pro-phase,#botPage #analysisView .analysis-class-table{color:var(--a81-text);table-layout:fixed;font-variant-numeric:tabular-nums}
+#botPage #analysisView .pro-phase th,#botPage #analysisView .pro-phase td,#botPage #analysisView .analysis-class-table th,#botPage #analysisView .analysis-class-table td{border-color:#3a5040}
+#botPage #analysisView .pro-phase th,#botPage #analysisView .analysis-class-table th{color:var(--a81-muted);font-weight:700}
+#botPage #analysisView .pro-phase th:first-child{width:40%}
+#botPage #analysisView .analysis-class-table th:first-child{width:56%}
+#botPage #analysisView .analysis-class-table td{padding:8px 4px}
+#botPage #analysisView .analysis-class-table td:not(:first-child){color:var(--a81-text);font-weight:750}
+#botPage #analysisView .a81-acpl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin:8px 0 12px}
+#botPage #analysisView .a81-acpl div{background:#15291e;border:1px solid #3e5541;border-radius:10px;padding:10px 7px;text-align:center}
+#botPage #analysisView .a81-acpl strong{display:block;color:var(--a81-gold);font-size:18px;font-variant-numeric:tabular-nums}
+#botPage #analysisView .a81-acpl span{color:var(--a81-muted);font-size:11px}
+#botPage #analysisView .a81-stat-label{font-size:12px;font-weight:700;color:var(--a81-muted)}
+#botPage #analysisView .a81-opening{font-size:12px;color:var(--a81-muted);margin:4px 0 10px;overflow-wrap:anywhere}
+#botPage #analysisView .a81-phase-percent{font-weight:700;display:block}
+#botPage #analysisView .a81-phase-track{display:block;height:5px;border-radius:9px;margin:5px 4px 0;background:#14261b;overflow:hidden}
+#botPage #analysisView .a81-phase-track i{display:block;height:100%;background:var(--a81-sage);width:var(--a81-pct);border-radius:9px}
+#botPage #analysisView .a81-phase-track[data-color=b] i{background:var(--a81-black)}
+#botPage #analysisView .a81-grade{display:inline-grid;place-items:center;vertical-align:middle;font-weight:850;font-size:14px;width:23px;height:23px;margin-right:6px;border-radius:6px;background:var(--a81-grade-bg);color:#13251a;line-height:1}
+#botPage #analysisView .a81-grade[data-grade="Brilliant"]{--a81-grade-bg:#65d9c7}
+#botPage #analysisView .a81-grade[data-grade="Great"]{--a81-grade-bg:#a7c9ef}
+#botPage #analysisView .a81-grade[data-grade="Best"]{--a81-grade-bg:#a6c488}
+#botPage #analysisView .a81-grade[data-grade="Excellent"]{--a81-grade-bg:#8fbd77}
+#botPage #analysisView .a81-grade[data-grade="Good"]{--a81-grade-bg:#a7ad8b}
+#botPage #analysisView .a81-grade[data-grade="Inaccuracy"]{--a81-grade-bg:#e2c46d}
+#botPage #analysisView .a81-grade[data-grade="Mistake"]{--a81-grade-bg:#e1a05d}
+#botPage #analysisView .a81-grade[data-grade="Blunder"]{--a81-grade-bg:#e47773}
+#botPage #analysisView .a81-grade[data-grade="Missed Win"]{--a81-grade-bg:#e7a6b0}
+/* Start is neutral; actual verdict colours remain intact. */
+#analysisView #v6Verdict[data-grade="Start"],#analysisView #v6Verdict[data-grade=""],#analysisView #v6Verdict:not([data-grade]){background:#354633;color:var(--a81-gold);border-color:#9a895f}
+#botPage #analysisView #analysisPositionCount:disabled{opacity:1;color:var(--a81-muted);background:#1a2e22}
+</style><style id="ca81Consolidated">
+:root[data-theme="arena"] #panel:not(.chat-mode),:root[data-theme="arena"] #panel:not(.chat-mode) .page-top{background:#14241b;color:#f4f3e9;border-color:#3d5542}
+:root[data-theme="arena"] #panel:not(.chat-mode){--paper:#203329;--cream:#16271e;--ink:#f4f3e9;--muted:#adc0ad;--line:#405b46;--sage-pale:#2b4230;--sage-dark:#a6c488;--shadow:none}
+#panel:not(.chat-mode) .v6-profile-card,#panel:not(.chat-mode) .game-card,#panel:not(.chat-mode) .row{background:#203329;color:#f1f2e9;border-color:#3e5542}
+#panel:not(.chat-mode) .icon-btn{color:#f4f3e9!important}
+#panel:not(.chat-mode) .page-nav{background:#17291e;color:#f4f3e9;border-color:#405b46}
+#panel:not(.chat-mode) .page-nav button{color:#c7dac2}
+#panel:not(.chat-mode) .filter-tabs{background:#17291e;border-color:#405b46}#panel:not(.chat-mode) .filter-tabs button.active{background:#46633e;color:#f4f3e9}#panel:not(.chat-mode) .game-thumb{background:#304736;color:#cadfba}
+#panel:not(.chat-mode) input:not([type=range]):not([type=checkbox]),#panel:not(.chat-mode) select,#panel:not(.chat-mode) textarea{background:#17291e;color:#f4f3e9;border-color:#50694f}
+#lobbyRequestCard{background:#203329;color:#f4f3e9;border-color:#405b46;--ink:#f4f3e9;--muted:#adc0ad;--line:#405b46;--paper:#203329;--sage-pale:#2b4230}
+#lobbyRequestCard .lobby-field{border-color:#405b46}#lobbyRequestCard .lobby-color-options button,#lobbyRequestCard #lobbyGreeting,#lobbyRequestCard .lobby-modal-actions .secondary{background:#294131;color:#f4f3e9;border-color:#50694f}
+#lobbyRequestCard .lobby-color-options button.selected{background:#38513a;color:#eaf1dd;border-color:#98b87e}
+#panel .a81-friend{background:linear-gradient(145deg,#24392b,#182b21);border:1px solid #445e49;padding:14px;border-radius:15px}
+.a81-friend h3{color:#d9c58b;font-size:20px;margin:0 0 8px}.a81-friend-label{font-size:13px;color:#b6c7b4;margin:16px 0 7px}
+.a81-choice-grid{display:grid;gap:7px}.a81-four{grid-template-columns:repeat(4,minmax(0,1fr))}.a81-three{grid-template-columns:repeat(3,minmax(0,1fr))}.a81-two,.a81-times{grid-template-columns:repeat(2,minmax(0,1fr))}.a81-five{grid-template-columns:repeat(5,minmax(0,1fr))}
+#panel .a81-choice{margin:0;padding:8px 3px;min-height:42px;border:1px solid #50694f;background:#294131;color:#f4f3e9;border-radius:9px;font-size:12px;box-shadow:none;min-width:0}
+#panel .a81-times .a81-choice{font-size:19px;min-height:54px;font-variant-numeric:tabular-nums}
+#panel .a81-choice.selected{border-color:#dfcb92;background:#d9c58b;color:#18251b;box-shadow:none}#panel .a81-choice:focus-visible{outline:2px solid #e6d29a;outline-offset:2px}
+#panel .a81-create{margin:18px 0 0;width:100%;min-height:48px;background:#d9c58b;color:#18251b;border:1px solid #dfcb92;font-weight:750;border-radius:10px}
+.a81-coach-chat{display:inline-flex;border:1px solid #5b704d;background:#293e2d;border-radius:10px;padding:5px 9px;font-size:17px}
+#v78CoachPage .v78-coach-card,#v78CoachPage .v78-engine-card{border-color:#445e49;background:#203329}#v78CoachPage .v78-coach-person strong,#v78CoachPage .v78-coach-header strong,#v78CoachPage .v78-engine-card h3{color:#d9c58b}#v78CoachPage .v78-mode button.active{background:#d9c58b;color:#18251b;border-color:#dfcb92}
+#v78CoachPage #v79Portrait{border-radius:8px}
+@media(max-width:360px){#panel .a81-choice{font-size:11px;padding:7px 2px}.a81-choice-grid{gap:4px}.a81-friend{padding:10px!important}}
+</style></head>
 <body>
 <div id="arenaBootSplash" role="status" style="position:fixed;inset:0;z-index:99999;background:radial-gradient(ellipse at 50% 20%,#213b2d,#101b16 70%);color:#edf1e7;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;font-family:Arial,sans-serif"><strong style="font-size:25px;color:#c9b781">♞ Chess Arena</strong><span id="arenaBootMessage" style="font-size:14px;color:#becbc0">Opening Chess Arena…</span><button id="arenaBootRetry" hidden type="button" onclick="location.reload()">Retry loading</button></div>
 <div class="app-header">
@@ -995,7 +1081,7 @@ body.v75-moves-panel #bottom{display:none!important}
 <button class="item drawer-entry" onclick="v7TrainingHub()"><span class="drawer-icon">♜</span><span class="drawer-entry-label">Training &amp; Puzzles</span><span class="drawer-chevron">›</span></button>
 <button class="item drawer-entry" onclick="v6ShowFriends()"><span class="drawer-icon">♧</span><span class="drawer-entry-label">Friends</span><span class="drawer-chevron">›</span></button>
 </nav><button class="drawer-current v7-challenge-menu" type="button" onclick="v7ChallengeSetup()"><span class="drawer-icon">↗</span><span class="drawer-entry-label">Play with a Friend<small>Create a challenge link</small></span><span class="drawer-chevron">›</span></button><details id="v781Settings"><summary class="drawer-current">⚙ Settings</summary><div class="drawer-nav-group club-prefs">
-<button class="item drawer-entry" onclick="toggleTheme()"><span class="drawer-icon">◐</span><span class="drawer-entry-label">Theme</span><span class="drawer-state" id="themeLabel">Light</span></button>
+
 <button id="v751AutoZenMenu" class="item drawer-entry" onclick="v751ToggleAutoZen()" aria-label="Auto Zen for new matches"><span class="drawer-icon">◇</span><span class="drawer-entry-label">Auto Zen</span><span class="drawer-state" id="v751AutoZenLabel">Off</span></button><button class="item drawer-entry" onclick="toggleSound()"><span class="drawer-icon">◖</span><span class="drawer-entry-label">Sound</span><span class="drawer-state" id="soundLabel">On</span></button><button class="item drawer-entry" onclick="v72Privacy()"><span class="drawer-icon">ⓘ</span><span class="drawer-entry-label">Privacy &amp; data</span><span class="drawer-chevron">›</span></button>
 <button class="item drawer-entry" onclick="v6ToggleCoords()"><span class="drawer-icon">▦</span><span class="drawer-entry-label">Coordinates</span><span class="drawer-state" id="v6CoordsLabel">On</span></button>
 <button class="item drawer-entry" onclick="v6ToggleHaptics()"><span class="drawer-icon">⌁</span><span class="drawer-entry-label">Vibration</span><span class="drawer-state" id="v6HapticsLabel">Off</span></button>
@@ -1107,7 +1193,7 @@ body.v75-moves-panel #bottom{display:none!important}
  <div class="v78-nav"><button onclick="v78CoachJump(0)" aria-label="First position">|◀</button><button id="v78CoachPrev" onclick="v78CoachStep(-1)" aria-label="Previous move">‹</button><button id="v78CoachAuto" onclick="v78CoachToggleAuto()">▶ Auto</button><button id="v78CoachNext" onclick="v78CoachStep(1)" aria-label="Next move">›</button><button onclick="v78CoachJump(v78Coach.branch?v78Coach.branch.moves.length:v78Coach.moves.length)" aria-label="Last position">▶|</button></div>
  <input id="v78CoachSlider" type="range" min="0" max="1" value="0" oninput="v78CoachJump(Number(this.value))" aria-label="Review timeline"><div class="v78-coach-eval"><div><span id="v78CoachEvalFill"></span></div><strong id="v78CoachEval"></strong></div>
  </section><section class="v78-coach-notes">
- <article class="v78-coach-card"><div class="v78-coach-person"><div><strong>Sourabh</strong><small>Your Chess Coach</small></div><div class="ca806-actions"><button type="button" id="ca806Replay" onclick="caReplay()" aria-label="Replay explanation">↻ Replay</button><button id="v78CoachVoice" onclick="v78CoachVoiceToggle()">🔊 Voice on</button></div></div><div class="v78-coach-verdict"><strong id="v78CoachGrade"></strong><strong id="v78CoachMove"></strong><span id="v78CoachSwing"></span></div><div class="v8041-coach-body"><div id="v79Avatar" style="position:relative;width:88px;aspect-ratio:656/600;flex:none"><img id="v79Portrait" alt="Sourabh coach" style="width:100%;display:block"><canvas id="v79Face" width="656" height="600" style="position:absolute;inset:0;width:100%;height:100%"></canvas></div><div class="v8041-coach-copy"><p id="v78CoachExplain"></p><div id="v78CoachLessonBox" hidden><strong>Engine suggestion</strong><p id="v78CoachLesson"></p></div></div></div><div class="v78-voice-row"><small id="v78CoachDepth"></small><select id="v78CoachVoiceSelect" onchange="v78CoachVoiceSelect()" aria-label="English voice"><option value="">Auto · male preferred</option></select></div><p id="v78CoachVoiceStatus" role="status"></p></article>
+ <article class="v78-coach-card"><div class="v78-coach-person"><div><strong>Sourabh</strong><small>Your Chess Coach</small></div><span class="a81-coach-chat" aria-label="Written coaching">💬</span></div><div class="v78-coach-verdict"><strong id="v78CoachGrade"></strong><strong id="v78CoachMove"></strong><span id="v78CoachSwing"></span></div><div class="v8041-coach-body"><div id="v79Avatar" style="position:relative;width:88px;aspect-ratio:656/600;flex:none"><img id="v79Portrait" alt="Sourabh coach" style="width:100%;display:block"></div><div class="v8041-coach-copy"><p id="v78CoachExplain"></p><div id="v78CoachLessonBox" hidden><strong>Engine suggestion</strong><p id="v78CoachLesson"></p></div></div></div><div class="v78-voice-row"><small id="v78CoachDepth"></small></div></article>
  <article class="v78-engine-card"><h3>Engine continuation</h3><p id="v78CoachPV"></p><div class="v78-nav v78-line-nav"><button id="v78CoachBest" onclick="v78CoachLine('best')">▶ Best line</button><button id="v78CoachPlayed" onclick="v78CoachLine('played')">▶ Played line</button></div></article>
  </section></div></main>
 </section>
@@ -1158,9 +1244,9 @@ let pendingMoveLast=null,pendingMoveCapture=null,pendingMoveBasePly=0,pendingMov
 let whiteTime=null,blackTime=null,clockTurn=null,clockRunning=false,lastClockUpdate=Date.now();
 let lastMove=null,notationMoves=[],profile={},chatMessages=[];
 let soundOn=localStorage.getItem('chessSound')!=='off';
-function applyTheme(){const t=localStorage.getItem('chessTheme')||'light';document.documentElement.dataset.theme=t==='dark'?'dark':'light';const label=$('themeLabel');if(label)label.textContent=t==='dark'?'Slate Blue':'Light'}
+function applyTheme(){document.documentElement.dataset.theme='arena';try{localStorage.removeItem('chessTheme')}catch(_){}}
 function v72Privacy(){closeDrawer();openPanel('Privacy & Data','privacy');const root=$('panelContent');root.replaceChildren();const fair=v6Card('Fair Play');fair.append(v6Node('p','','Completed server games and server-measured move times may be screened for unfair assistance. Founder moderation can review completed games, reports and screening history. Training progress is saved to your account and displayed in your profile. Public match viewers may see spectator display names. No camera, microphone or device-wide monitoring. Screening alone never causes a ban.'));root.append(fair);const card=v6Card('Analysis privacy');card.append(v6Node('p','', 'Stockfish evaluates the game on your device. For registered users, we record that analysis was used and your account for deduplication; the Founder Dashboard shows only your display name. Moves and PGN are not included in that usage record.'),v6Node('p','','Saved analysis results and Academy progress are stored on this device.'),v6Btn('Clear saved analyses',()=>{v71ClearCache();arenaText(status,'Saved analyses cleared on this device.')}));const status=v6Node('p','pro-note');status.setAttribute('aria-live','polite');card.appendChild(status);root.appendChild(card)}
-function toggleTheme(){const next=(localStorage.getItem('chessTheme')||'light')==='dark'?'light':'dark';localStorage.setItem('chessTheme',next);applyTheme();setStatus('Menu theme changed to '+(next==='dark'?'Slate Blue Dark':'Light')+'.')}
+
 applyTheme();
 let incomingDrawOffer=false,outgoingDrawOffer=false,panelMode='moves',panelTab='notation';let incomingRematchGameId='';
 let latestPGN='',pgnResolve=null,spectating=false,latestFinishedAnalysisMeta=null;
@@ -1675,14 +1761,19 @@ window.addEventListener('pageshow',()=>v80Record('pageshow'));
 if(new URLSearchParams(location.search).get("diagnostics")==="1"){window.addEventListener("DOMContentLoaded",()=>{const b=document.createElement("button");b.textContent="Export connection log";b.style.cssText="position:fixed;bottom:8px;right:8px;z-index:99999;padding:8px;background:#173e29;color:white;border:1px solid white;border-radius:6px";b.onclick=v80Export;document.body.appendChild(b);});}
 function v80Export(){const blob=new Blob([JSON.stringify(v80Trace,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='chess-arena-connection.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
-let v802RetryTimer=null;
+let v802RetryTimer=null,v81RegisterTimer=null,v81ReconnectTimer=null,v81RegisterDeadline=0,v81RetryCount=0,v81Replaced=false;
+function v81ClearRegister(){clearTimeout(v802RetryTimer);v802RetryTimer=null;clearTimeout(v81RegisterTimer);v81RegisterTimer=null;v81RegisterDeadline=0}
+function v81CanRecover(){return !!socket&&!document.hidden&&navigator.onLine!==false&&!telegramSessionFailed&&!v81Replaced}
+function v81RecoverRegistration(sid){if(!socket?.connected||socket.id!==sid||registered||registeredSocketId!==sid)return;if(!v81CanRecover())return;v81ClearRegister();setStatus('Restoring connection…');socket.disconnect();socket.connect()}
+function v81ReconnectLater(){clearTimeout(v81ReconnectTimer);v81ReconnectTimer=setTimeout(()=>{v81ReconnectTimer=null;if(v81CanRecover()&&!socket.connected&&!socket.active)socket.connect()},2000+Math.random()*1000)}
+
 function registerConnectedSession(){
  if(!socket||!socket.connected||telegramSessionPending||telegramSessionFailed||registeredSocketId===socket.id)return;
  v80Record("register_sent");registeredSocketId=socket.id;connected=true;registered=false;
  if(gameId&&!gameEnded)setResumeGameId(gameId);findBtn.disabled=true;
- setStatus('Connected. Restoring session...');socket.emit('register_player',{player_token:playerToken,resume_game_id:getResumeGameId()});
+ setStatus('Connected. Restoring session...');const sid=socket.id;v81ClearRegister();v81RegisterDeadline=Date.now()+45000;v81RegisterTimer=setTimeout(()=>v81RecoverRegistration(sid),45000);socket.emit('register_player',{player_token:playerToken,resume_game_id:getResumeGameId()});
 }
-function connectServer(){if(socket)return;if(typeof io!=='function'){setStatus('Socket.IO failed to load. Refresh the page.');return}socket=io(SERVER_URL,{transports:['websocket','polling'],upgrade:true,reconnection:true,reconnectionAttempts:Infinity,reconnectionDelay:750,reconnectionDelayMax:5000,randomizationFactor:0.5,timeout:25000,closeOnBeforeunload:false,autoConnect:false});v80Attach(socket);socket.on('connect',()=>{if(telegramSessionPending)setStatus('Verifying Telegram session...');registerConnectedSession()});socket.on('session_retry',()=>{registeredSocketId=null;connected=false;registered=false;updateFindButtonState();updateResignDrawButtons();setStatus('Session temporarily unavailable. Retrying...');const retryId=socket.id;clearTimeout(v802RetryTimer);v802RetryTimer=setTimeout(()=>{v802RetryTimer=null;if(socket&&socket.connected&&socket.id===retryId&&!registered)registerConnectedSession()},2500+Math.random()*1500)});socket.on('session_invalid',()=>{telegramSessionFailed=true;registered=false;connected=false;updateFindButtonState();updateResignDrawButtons();if(socket)socket.disconnect();setStatus('Telegram session expired. Close and reopen Chess Arena.');});socket.on('session_ready',data=>{clearTimeout(v802RetryTimer);v802RetryTimer=null;registered=true;v71Capability=!!data?.v71;v75Capability=!!data?.v75;challengeSocketActions=!!(data&&data.challenge_action_v1);v72InvitePush=!!data?.challenge_push_v72;if(botGameVisible()&&botChess&&!botFinished&&!botStarting)v71NotifyBot(true);updateFindButtonState();updateResignDrawButtons();if(data&&data.profile)setProfile(data.profile);if(!gameId)setStatus('Connected. Find an opponent.');v74ChallengeConnected();setTimeout(v77OpenWatch,300);if(!privateInviteId&&!gameId&&!getResumeGameId()&&new URLSearchParams(location.search).get('view')==='profile'&&!window.__v75ProfileOpened){window.__v75ProfileOpened=true;v6ShowProfile()}});socket.on('v77_link_replay',v805OpenCardReplay);socket.on('disconnect',()=>{clearTimeout(v802RetryTimer);v802RetryTimer=null;v71BotReported=false;v75Offer=null;v75TakebackBusy=false;v6ClearPremove();challengeSocketActions=false;registeredSocketId=null;connected=false;registered=false;updateFindButtonState();updateResignDrawButtons();setStatus('Connection dropped. Reconnecting...')});socket.on('connect_error',()=>{if(socket.io.opts.transports[0]==='websocket')socket.io.opts.transports=['polling','websocket'];connected=false;registered=false;updateFindButtonState();updateResignDrawButtons();setStatus('Cannot connect yet. Server may be waking up; retrying...')});socket.on('waiting',()=>{searching=true;updateFindButtonState();setStatus('Waiting for an opponent...')});socket.on('private_game_started',data=>{if(data&&data.invite_id===privateInviteId&&!challengeClosed&&data.game_id!==gameId)socket.emit('join_private_invite',{invite_id:privateInviteId});});socket.on('private_invite_state',data=>{privateInviteRender(data)});socket.on('private_invite_changed',data=>{if(data&&data.invite_id===privateInviteId&&!challengeClosed)queueChallengeRefresh()});socket.on('match_found',data=>{if(!data||v721CancelledIds.has(data.game_id))return;const newMatch=gameId!==data.game_id||gameEnded;if(newMatch)v71BringToBoard();challengeGameReceived(data);incomingRematchGameId='';$('rematchOfferBanner').hidden=true;$('resultAcceptRematchBtn').style.display='none';$('resultRematchBtn').disabled=false;$('resultRematchBtn').textContent=data.series&&!data.series.complete?'▶ Next series game':'↻ Rematch';closeResultModal();$('rematchBtn').style.display='none';$('rematchBtn').disabled=false;$('rematchBtn').textContent='↻ Rematch';statusBox.classList.remove('result-status');notationMoves=[];chatMessages=[];v6SetUnread(false);incomingDrawOffer=false;outgoingDrawOffer=false;$('drawPrompt').style.display='none';applyGameData(data);if(newMatch&&!gameEnded){arenaStopSound();multiplayerMotion.banner('MATCH START');playSound('start');}setStatus('Match found! You are '+data.color+'.')});socket.on('resume_game',data=>{if(!data||v721CancelledIds.has(data.game_id))return;if(gameEnded&&gameId===data.game_id&&!data.game_over)return;if(gameId===data.game_id&&Number.isInteger(v75Revision)&&Number.isInteger(data.revision)&&data.revision<v75Revision)return;if(data.game_over&&gameId!==data.game_id&&!(privateInviteId&&data.private_invite_id===privateInviteId&&!challengeClosed)){setResumeGameId('');setStatus('Previous match completed. Open My Games.');return;}challengeGameReceived(data);if(gameId!==data.game_id||panelMode==='lobby'||panelMode==='current')v71BringToBoard();applyGameData(data);setStatus(data.game_over?'Match finished.':'Reconnected to your game.')});socket.on('rematch_waiting',data=>{setStatus((data&&data.message)||'Rematch request sent. Waiting for your opponent.');$('rematchBtn').disabled=true;$('rematchBtn').textContent='Waiting for opponent…';$('resultRematchBtn').disabled=true;$('resultRematchBtn').textContent='Waiting for opponent…'});socket.on('rematch_offer',data=>{if(!data||!data.game_id)return;incomingRematchGameId=data.game_id;$('rematchOfferText').textContent=data.message||'Your opponent wants a rematch.';$('rematchOfferBanner').hidden=false;$('resultAcceptRematchBtn').style.display='block';setStatus('Your opponent requested a rematch.');});socket.on('game_finished',data=>{if(!data||v721CancelledIds.has(data.game_id)||(gameId&&data.game_id&&data.game_id!==gameId))return;v75SyncMatch(data);v6ClearPremove();clearPendingMove();pendingPromotion=null;$('promotion').style.display='none';if(data.game_id)gameId=data.game_id;if(data.color)myColor=data.color==='white'?'w':'b';if(data.fen)game.load(data.fen);if(Array.isArray(data.moves))notationMoves=data.moves.slice();if(data.last_move!==undefined)lastMove=data.last_move;gameEnded=true;v7Zen(false);setResumeGameId('');setClockData(data);updatePlayerCards(data);updateResignDrawButtons();v75NotationActions();selected=null;legalMoves=[];renderBoard();showResultAfterMotion(data.result||gameResult(),data);if(panelMode==='history')socket.emit('get_history')});socket.on('game_state',data=>{if(!data||!gameId||data.game_id!==gameId||v721CancelledIds.has(data.game_id))return;if(gameEnded&&v75StateId===gameId&&!data.game_over)return;
+function connectServer(){if(socket)return;if(typeof io!=='function'){setStatus('Socket.IO failed to load. Refresh the page.');return}socket=io(SERVER_URL,{transports:['websocket','polling'],upgrade:true,reconnection:true,reconnectionAttempts:Infinity,reconnectionDelay:750,reconnectionDelayMax:5000,randomizationFactor:0.5,timeout:25000,closeOnBeforeunload:false,autoConnect:false});v80Attach(socket);socket.on('connect',()=>{clearTimeout(v81ReconnectTimer);v81ReconnectTimer=null;v81Replaced=false;if(telegramSessionPending)setStatus('Verifying Telegram session...');registerConnectedSession()});socket.on('session_retry',()=>{if(registered)return;v81ClearRegister();registeredSocketId=null;connected=false;registered=false;updateFindButtonState();updateResignDrawButtons();setStatus('Session temporarily unavailable. Retrying...');const retryId=socket.id;const delay=Math.min(15000,2000*2**Math.min(3,v81RetryCount++))+Math.random()*800;v802RetryTimer=setTimeout(()=>{v802RetryTimer=null;if(v81CanRecover()&&socket.connected&&socket.id===retryId&&!registered)registerConnectedSession()},delay)});socket.on('session_invalid',()=>{v81ClearRegister();telegramSessionFailed=true;registered=false;connected=false;updateFindButtonState();updateResignDrawButtons();if(socket)socket.disconnect();setStatus('Telegram session expired. Close and reopen Chess Arena.');});socket.on('session_ready',data=>{v81ClearRegister();v81RetryCount=0;registered=true;connected=true;registeredSocketId=socket.id;v71Capability=!!data?.v71;v75Capability=!!data?.v75;challengeSocketActions=!!(data&&data.challenge_action_v1);v72InvitePush=!!data?.challenge_push_v72;if(botGameVisible()&&botChess&&!botFinished&&!botStarting)v71NotifyBot(true);updateFindButtonState();updateResignDrawButtons();if(data&&data.profile)setProfile(data.profile);if(!gameId)setStatus('Connected. Find an opponent.');v74ChallengeConnected();setTimeout(v77OpenWatch,300);if(!privateInviteId&&!gameId&&!getResumeGameId()&&new URLSearchParams(location.search).get('view')==='profile'&&!window.__v75ProfileOpened){window.__v75ProfileOpened=true;v6ShowProfile()}});socket.on('v77_link_replay',v805OpenCardReplay);socket.on('session_replaced',()=>{v81Replaced=true;setStatus('Account connected in another window. Return here to reconnect.')});socket.on('disconnect',reason=>{const wasRegistered=registered;v81ClearRegister();v71BotReported=false;v75Offer=null;v75TakebackBusy=false;v6ClearPremove();challengeSocketActions=false;registeredSocketId=null;connected=false;registered=false;updateFindButtonState();updateResignDrawButtons();if(v81Replaced)setStatus('Account connected in another window. Return here to reconnect.');else if(!telegramSessionFailed){setStatus('Connection dropped. Reconnecting...');if(reason==='io server disconnect'&&!wasRegistered)v81ReconnectLater()}});socket.on('connect_error',()=>{if(socket.io.opts.transports[0]==='websocket')socket.io.opts.transports=['polling','websocket'];connected=false;registered=false;updateFindButtonState();updateResignDrawButtons();setStatus('Cannot connect yet. Server may be waking up; retrying...')});socket.on('waiting',()=>{searching=true;updateFindButtonState();setStatus('Waiting for an opponent...')});socket.on('private_game_started',data=>{if(data&&data.invite_id===privateInviteId&&!challengeClosed&&data.game_id!==gameId)socket.emit('join_private_invite',{invite_id:privateInviteId});});socket.on('private_invite_state',data=>{privateInviteRender(data)});socket.on('private_invite_changed',data=>{if(data&&data.invite_id===privateInviteId&&!challengeClosed)queueChallengeRefresh()});socket.on('match_found',data=>{if(!data||v721CancelledIds.has(data.game_id))return;const newMatch=gameId!==data.game_id||gameEnded;if(newMatch)v71BringToBoard();challengeGameReceived(data);incomingRematchGameId='';$('rematchOfferBanner').hidden=true;$('resultAcceptRematchBtn').style.display='none';$('resultRematchBtn').disabled=false;$('resultRematchBtn').textContent=data.series&&!data.series.complete?'▶ Next series game':'↻ Rematch';closeResultModal();$('rematchBtn').style.display='none';$('rematchBtn').disabled=false;$('rematchBtn').textContent='↻ Rematch';statusBox.classList.remove('result-status');notationMoves=[];chatMessages=[];v6SetUnread(false);incomingDrawOffer=false;outgoingDrawOffer=false;$('drawPrompt').style.display='none';applyGameData(data);if(newMatch&&!gameEnded){arenaStopSound();multiplayerMotion.banner('MATCH START');playSound('start');}setStatus('Match found! You are '+data.color+'.')});socket.on('resume_game',data=>{if(!data||v721CancelledIds.has(data.game_id))return;if(gameEnded&&gameId===data.game_id&&!data.game_over)return;if(gameId===data.game_id&&Number.isInteger(v75Revision)&&Number.isInteger(data.revision)&&data.revision<v75Revision)return;if(data.game_over&&gameId!==data.game_id&&!(privateInviteId&&data.private_invite_id===privateInviteId&&!challengeClosed)){setResumeGameId('');setStatus('Previous match completed. Open My Games.');return;}challengeGameReceived(data);if(gameId!==data.game_id||panelMode==='lobby'||panelMode==='current')v71BringToBoard();applyGameData(data);setStatus(data.game_over?'Match finished.':'Reconnected to your game.')});socket.on('rematch_waiting',data=>{setStatus((data&&data.message)||'Rematch request sent. Waiting for your opponent.');$('rematchBtn').disabled=true;$('rematchBtn').textContent='Waiting for opponent…';$('resultRematchBtn').disabled=true;$('resultRematchBtn').textContent='Waiting for opponent…'});socket.on('rematch_offer',data=>{if(!data||!data.game_id)return;incomingRematchGameId=data.game_id;$('rematchOfferText').textContent=data.message||'Your opponent wants a rematch.';$('rematchOfferBanner').hidden=false;$('resultAcceptRematchBtn').style.display='block';setStatus('Your opponent requested a rematch.');});socket.on('game_finished',data=>{if(!data||v721CancelledIds.has(data.game_id)||(gameId&&data.game_id&&data.game_id!==gameId))return;v75SyncMatch(data);v6ClearPremove();clearPendingMove();pendingPromotion=null;$('promotion').style.display='none';if(data.game_id)gameId=data.game_id;if(data.color)myColor=data.color==='white'?'w':'b';if(data.fen)game.load(data.fen);if(Array.isArray(data.moves))notationMoves=data.moves.slice();if(data.last_move!==undefined)lastMove=data.last_move;gameEnded=true;v7Zen(false);setResumeGameId('');setClockData(data);updatePlayerCards(data);updateResignDrawButtons();v75NotationActions();selected=null;legalMoves=[];renderBoard();showResultAfterMotion(data.result||gameResult(),data);if(panelMode==='history')socket.emit('get_history')});socket.on('game_state',data=>{if(!data||!gameId||data.game_id!==gameId||v721CancelledIds.has(data.game_id))return;if(gameEnded&&v75StateId===gameId&&!data.game_over)return;
  if(Number.isInteger(data.revision)&&Number.isInteger(v75Revision)&&data.revision<v75Revision)return;
  const v75Rewind=Array.isArray(data.moves)&&data.moves.length<notationMoves.length&&Number.isInteger(data.revision)&&Number.isInteger(v75Revision)&&data.revision>v75Revision;
  if(!data.game_over&&Array.isArray(data.moves)&&data.moves.length<notationMoves.length&&!v75Rewind)return;
@@ -2410,7 +2501,7 @@ function renderBotAnalysis(evals,context,partial=false){v6ExitCompare(false);$('
  const blackCounts=Object.fromEntries(BOT_CLASS_ORDER.map(name=>[name,0]));
  whiteRecords.forEach(r=>{if(Object.prototype.hasOwnProperty.call(whiteCounts,r.label))whiteCounts[r.label]++});
  blackRecords.forEach(r=>{if(Object.prototype.hasOwnProperty.call(blackCounts,r.label))blackCounts[r.label]++});
- $('analysisCounts').innerHTML=BOT_CLASS_ORDER.map(name=>'<tr><td>'+PRO_SYMBOLS[name]+name+'</td><td>'+whiteCounts[name]+'</td><td>'+blackCounts[name]+'</td></tr>').join('');
+ $('analysisCounts').innerHTML=BOT_CLASS_ORDER.map(name=>'<tr><td><span class="a81-grade" data-grade="'+name+'" aria-hidden="true">'+PRO_SYMBOLS[name].trim()+'</span>'+name+'</td><td>'+whiteCounts[name]+'</td><td>'+blackCounts[name]+'</td></tr>').join('');
  const result=context.result||'*',draw=result==='1/2-1/2',whiteWon=result==='1-0',blackWon=result==='0-1';let won=false,lost=false;
  if(humanColor){won=(whiteWon&&humanColor==='w')||(blackWon&&humanColor==='b');lost=(whiteWon&&humanColor==='b')||(blackWon&&humanColor==='w')}
  let title=draw?'Draw':won?'You Won':lost?'You Lost':whiteWon?'White Won':blackWon?'Black Won':'Game Analysis';
@@ -2448,7 +2539,7 @@ function drawAnalysisArrows(record){
 function renderAnalysisPosition(){v6RenderAnalysisPosition();if(v78VisionOn)v78RenderVision();const tools=$('v781PositionTools');tools.hidden=!v781PositionMode;tools.style.display=v781PositionMode?'block':'none';if(v781PositionMode){const b=v6Branch;const pv=b?.bestMove?b.pv||[b.bestMove]:[];arenaText($('v781PV'),pv.length?(proPVSan(b.positions[b.index].fen(),pv)||pv.join(' ')):'');$('v781Follow').disabled=!b?.bestMove;$('v781Line').disabled=!pv.length;}}
 
 function renderProPosition(record){const i=analysisIndex,base=proCache?.results[i],cp=record?record.eval:base?(analysisPositions[i].turn()==='w'?1:-1)*scoreCp(base.score):null;$('analysisEvalFill').style.width=(cp==null?50:100*expectedScore(cp))+'%';const evalLabel=record?.scoreType==='mate'&&record.mate===0?'Checkmate':cp==null?'Evaluation pending':Math.abs(cp)>=9000?(cp>0?'White':'Black')+' has a mating line':(cp>=0?'+':'')+(cp/100).toFixed(2);$('analysisEvalText').textContent=cp==null?evalLabel:evalLabel+' · White expected score '+(100*expectedScore(cp)).toFixed(1)+'% · depth '+(record?.afterDepth||base?.depth||'terminal');if(!proLinesBusy)$('analysisVariations').textContent='';else if($('analysisVariations').dataset.position!==String(i))$('analysisVariations').textContent='';}
-function renderProStats(){const rows=analysisRecords,phaseNames=['Opening','Middlegame','Endgame'];const stat=color=>{const a=rows.filter(r=>r.color===color);return a.length?(a.reduce((s,r)=>s+r.cpl,0)/a.length).toFixed(0)+' cp · '+a.length+' moves':'—';};const headerOpening=pgnHeader(analysisContext?.pgn||'','Opening',''),eco=pgnHeader(analysisContext?.pgn||'','ECO','');$('analysisProStats').textContent='Average centipawn loss\nWhite: '+stat('w')+'\nBlack: '+stat('b')+'\n'+(headerOpening||eco?'PGN opening: '+[eco,headerOpening].filter(Boolean).join(' '):'Opening name unavailable (no opening database).');$('analysisPhaseStats').innerHTML=phaseNames.map(phase=>'<tr><td>'+phase+'</td>'+['w','b'].map(color=>{const a=rows.filter(r=>r.phase===phase&&r.color===color);return '<td>'+(a.some(r=>!r.forcedOnly)?v76AccuracyRecords(a).toFixed(1)+'%':'—')+'</td>'}).join('')+'</tr>').join('');const box=$('analysisCriticalList');box.textContent='';const critical=rows.filter(r=>['Brilliant','Great','Blunder','Mistake','Missed Win'].includes(r.label));if(!critical.length)box.textContent='No critical moves identified in this review.';for(const r of critical){const b=document.createElement('button');b.type='button';b.textContent=r.number+(r.color==='w'?'. ':'... ')+r.san+' · '+r.label;b.onclick=()=>{analysisIndex=r.ply;setAnalysisTab('analysis');renderAnalysisPosition()};box.appendChild(b);}}
+function renderProStats(){const rows=analysisRecords,phaseNames=['Opening','Middlegame','Endgame'];const stat=color=>{const a=rows.filter(r=>r.color===color);return a.length?(a.reduce((s,r)=>s+r.cpl,0)/a.length).toFixed(0)+' cp · '+a.length+' moves':'—';};const headerOpening=pgnHeader(analysisContext?.pgn||'','Opening',''),eco=pgnHeader(analysisContext?.pgn||'','ECO','');{const target=$('analysisProStats'),title=document.createElement('div'),grid=document.createElement('div'),opening=document.createElement('div');title.className='a81-stat-label';title.textContent='Average centipawn loss';grid.className='a81-acpl';for(const [color,name] of [['w','White'],['b','Black']]){const card=document.createElement('div'),label=document.createElement('span'),value=document.createElement('strong'),moves=document.createElement('span'),parts=stat(color).split(' · ');label.textContent=name;value.textContent=parts[0];moves.textContent=parts[1]||'';card.append(label,value,moves);grid.appendChild(card)}opening.className='a81-opening';opening.textContent=headerOpening||eco?'PGN opening: '+[eco,headerOpening].filter(Boolean).join(' '):'Opening name unavailable (no opening database).';target.replaceChildren(title,grid,opening);}$('analysisPhaseStats').innerHTML=phaseNames.map(phase=>'<tr><td>'+phase+'</td>'+['w','b'].map(color=>{const a=rows.filter(r=>r.phase===phase&&r.color===color);if(!a.some(r=>!r.forcedOnly))return '<td>—</td>';const p=v76AccuracyRecords(a);return '<td><span class="a81-phase-percent">'+p.toFixed(1)+'%</span><span class="a81-phase-track" data-color="'+color+'" aria-hidden="true"><i style="--a81-pct:'+Math.max(0,Math.min(100,p))+'%"></i></span></td>'}).join('')+'</tr>').join('');const box=$('analysisCriticalList');box.textContent='';const critical=rows.filter(r=>['Brilliant','Great','Blunder','Mistake','Missed Win'].includes(r.label));if(!critical.length)box.textContent='No critical moves identified in this review.';for(const r of critical){const b=document.createElement('button');b.type='button';b.textContent=r.number+(r.color==='w'?'. ':'... ')+r.san+' · '+r.label;b.onclick=()=>{analysisIndex=r.ply;setAnalysisTab('analysis');renderAnalysisPosition()};box.appendChild(b);}}
 async function showProVariations(){if(analysisRunning||proLinesBusy||!analysisPositions.length)return;const i=analysisIndex,board=analysisPositions[i];if(board.game_over()){ $('analysisVariations').textContent='Game-ending position: no further moves.';return;}const token=++proLineToken,context=analysisContext,mode=proMode(),valid=()=>token===proLineToken&&context===analysisContext;proLinesBusy=true;setProBusy(false);$('analysisVariations').dataset.position=String(i);$('analysisVariations').textContent='Searching top 3 lines…';try{const r=await resilientReviewSearch(board,mode.depth,mode.extra,{multiPV:3,position:proCache?.positionCommands[i],owner:'review:lines:'+token,valid});if(!valid()||i!==analysisIndex)return;const lines=r.lines||[];if(!lines.length)throw new Error('No principal variations received');$('analysisVariations').textContent=lines.map(l=>{const cp=scoreCp(l.score)*(board.turn()==='w'?1:-1);return l.rank+'. '+(Math.abs(cp)>=9000?'Mate line':(cp>=0?'+':'')+(cp/100).toFixed(2))+' · d'+l.depth+' · '+proPVSan(board.fen(),l.pv);}).join('\n')+(r.recovered?'\nRecovered engine result · actual lines/depth shown.':'');}catch(e){if(valid()&&i===analysisIndex)$('analysisVariations').textContent=e.message;}finally{if(valid()){proLinesBusy=false;setProBusy(analysisRunning);}}}
 function beginProPractice(){v6StopReview();v6ExitCompare(false);if(analysisRunning)return;const mistakes=analysisRecords.filter(r=>!r.forcedOnly&&['Inaccuracy','Mistake','Blunder','Missed Win'].includes(r.label)&&r.bestMove);if(!mistakes.length){$('analysisVariations').textContent='No reviewed mistakes available to retry.';return;}const r=mistakes.find(r=>r.ply>analysisIndex+1)||mistakes[0];proPractice={ply:r.ply,expected:r.bestMove};analysisIndex=r.ply-1;renderAnalysisPosition();$('analysisPractice').style.display='block';$('analysisPracticeMove').value='';$('analysisPracticeFeedback').textContent='Find the best move for '+(r.color==='w'?'White':'Black')+'.';}
 function checkProPractice(){if(!proPractice)return;const b=new Chess(analysisPositions[proPractice.ply-1].fen()),text=$('analysisPracticeMove').value.trim();let m;try{m=/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(text)?proMove(b,text):b.move(text,{sloppy:true});}catch(_){}$('analysisPracticeFeedback').textContent=!m?'Illegal or unreadable move.':botUci(m)===proPractice.expected?'Correct — matches the engine’s preferred move.':'Legal move, but not the recorded engine preference. Try again or reveal.';}
@@ -2694,12 +2785,21 @@ function v7ChallengeUrl(id){const u=new URL(location.href);u.search='';u.hash=''
 async function v7ShareText(url,title){if(navigator.share){try{await navigator.share({title,url});return}catch(e){if(e?.name==='AbortError')return}}try{await navigator.clipboard.writeText(url);setStatus('Link copied.')}catch(_){prompt('Copy this link:',url)}}
 function v7ShareChallenge(){if(privateInviteId&&v74ShareVisibility())v7ShareText(v7ChallengeUrl(privateInviteId),'Chess Arena Challenge')}
 function v7ShareTelegramChallenge(){if(privateInviteId&&v74ShareVisibility())v7ShareText('https://t.me/SourabhChessBot?startapp=invite_'+encodeURIComponent(privateInviteId),'Chess Arena Challenge')}
-function v7ChallengeSetup(){closeDrawer();openPanel('Play with a Friend','challenge');const root=$('panelContent');root.replaceChildren();const card=v6Card('Create a challenge'),desc=v6Node('p','pro-note','Share a unique link. Your opponent can join from the website or Telegram. Both players confirm readiness.'),control=v6Node('select'),side=v6Node('select'),mode=v6Node('select'),series=v6Node('select'),status=v6Node('p','v7-training-note');
- const choices=[...new Set([...Object.values(v6Presets).flat(),$('control').value])];for(const x of choices){const o=v6Node('option','',x);o.value=x;control.appendChild(o)}control.value=$('control').value;
- for(const x of ['random','white','black']){const o=v6Node('option','',x[0].toUpperCase()+x.slice(1));o.value=x;side.appendChild(o)}side.value=$('side').value;
- for(const x of ['Casual','Rated']){const o=v6Node('option','',x);o.value=x;mode.appendChild(o)}mode.value=$('rated').checked?'Rated':'Casual';
- for(const x of [1,3,5,7,10]){const o=v6Node('option','',x===1?'Single match':'Best of '+x);o.value=x;series.appendChild(o)}series.value='1';
- card.appendChild(desc);for(const [label,el] of [['Time control',control],['Play as',side],['Mode',mode],['Match format',series]]){const l=v6Node('label','v6-setting-label',label);l.appendChild(el);card.appendChild(l)}const button=v6Btn('Create Challenge Link',async()=>{button.disabled=true;status.textContent='Creating challenge…';try{const r=await v6SocketRequest('v7_invite_create',{control:control.value,side:side.value,rated:mode.value==='Rated',series:+series.value});if(!/^[A-Za-z0-9_-]{16}$/.test(r.invite_id))throw Error('Invalid invitation.');v74ChallengeEpoch++;challengeRead=null;v74ChallengeLastRead=0;v74ChallengeExpired=false;privateInviteId=r.invite_id;privateInviteAuth=privateInviteAuth&&privateInviteAuth!=='socket-only'?privateInviteAuth:'socket-only';challengeClosed=false;challengeBusy=false;challengeDirty=false;privateInviteState=null;v804Waiting(null);v74ShareVisibility();challengeStartAt=0;challengeJoinAt=0;closePanel();$('privateInvitePanel').style.display='block';arenaText($('privateInviteStatus'),'Challenge link created. Confirm readiness.');v74ChallengeConnected()}catch(e){status.textContent=e.message}finally{button.disabled=false}});card.append(button,status);root.appendChild(card);}
+function v7ChallengeSetup(){closeDrawer();openPanel('Play with a Friend','challenge');const root=$('panelContent');root.replaceChildren();
+ const card=v6Card('Create a challenge'),status=v6Node('p','v7-training-note');card.classList.add('a81-friend');
+ const control={value:$('control').value},side={value:$('side').value||'random'},mode={value:$('rated').checked?'Rated':'Casual'},series={value:'1'};
+ const heading=t=>card.appendChild(v6Node('h4','a81-friend-label',t));
+ const row=cls=>{const el=v6Node('div',cls);card.appendChild(el);return el};
+ const select=(host,items,state,update)=>{host.replaceChildren();for(const [val,caption] of items){const btn=v6Btn(caption,()=>{state.value=val;update()},'a81-choice');btn.classList.toggle('selected',String(val)===String(state.value));btn.setAttribute('aria-pressed',String(String(val)===String(state.value)));host.appendChild(btn)}};
+ heading('Time control');let category=v6TimeCategory(control.value);for(const [k,values] of Object.entries(v6Presets))if(values.includes(control.value))category=k;
+ const tabs=row('a81-choice-grid a81-four'),times=row('a81-choice-grid a81-times');
+ const custom=control.value;function renderTime(){select(tabs,Object.keys(v6Presets).map(k=>[k,k]),{value:category},()=>{});for(const btn of tabs.children){btn.onclick=()=>{category=btn.textContent;if(!v6Presets[category].includes(control.value)&&!(control.value===custom&&v6TimeCategory(custom)===category))control.value=v6Presets[category][0];renderTime()}}
+ const options=v6Presets[category].slice();if(!Object.values(v6Presets).flat().includes(custom)&&v6TimeCategory(custom)===category)options.push(custom);
+ select(times,options.map(v=>[v,v.replace('+',' + ')]),control,renderTime)}
+ renderTime();heading('Play as');const sideRow=row('a81-choice-grid a81-three');const renderSide=()=>select(sideRow,[['white','♔ White'],['random','↔ Random'],['black','♚ Black']],side,renderSide);renderSide();
+ heading('Mode');const modeRow=row('a81-choice-grid a81-two');const renderMode=()=>select(modeRow,[['Casual','Casual'],['Rated','Rated']],mode,renderMode);renderMode();
+ heading('Match format');const formatRow=row('a81-choice-grid a81-five');const renderFormat=()=>select(formatRow,[['1','Single'],['3','3'],['5','5'],['7','7'],['10','10']],series,renderFormat);renderFormat();
+ const button=v6Btn('Create Challenge Link',async()=>{button.disabled=true;status.textContent='Creating challenge…';try{const r=await v6SocketRequest('v7_invite_create',{control:control.value,side:side.value,rated:mode.value==='Rated',series:+series.value});if(!/^[A-Za-z0-9_-]{16}$/.test(r.invite_id))throw Error('Invalid invitation.');v74ChallengeEpoch++;challengeRead=null;v74ChallengeLastRead=0;v74ChallengeExpired=false;privateInviteId=r.invite_id;privateInviteAuth=privateInviteAuth&&privateInviteAuth!=='socket-only'?privateInviteAuth:'socket-only';challengeClosed=false;challengeBusy=false;challengeDirty=false;privateInviteState=null;v804Waiting(null);v74ShareVisibility();challengeStartAt=0;challengeJoinAt=0;closePanel();$('privateInvitePanel').style.display='block';arenaText($('privateInviteStatus'),'Challenge link created. Confirm readiness.');v74ChallengeConnected()}catch(e){status.textContent=e.message}finally{button.disabled=false}});button.classList.add('a81-create');card.append(button,status);root.appendChild(card);}
 async function v7ShareResult(item=v7LastResult){if(!item)return;const can=document.createElement('canvas');can.width=900;can.height=560;const c=can.getContext('2d');if(!c)return;const g=c.createLinearGradient(0,0,900,560);g.addColorStop(0,'#142b20');g.addColorStop(1,'#284835');c.fillStyle=g;c.fillRect(0,0,900,560);c.strokeStyle='#b4a06b';c.lineWidth=3;c.strokeRect(22,22,856,516);c.textAlign='center';const text=(str,x,y,size,color='#f0f1e7')=>{c.fillStyle=color;c.font='600 '+size+'px system-ui, sans-serif';c.fillText(String(str),x,y,800)};text('♞  CHESS ARENA',450,82,32,'#d5bf86');text(item.result==='1-0'?'WHITE WINS':item.result==='0-1'?'BLACK WINS':item.result==='1/2-1/2'?'DRAW':'MATCH COMPLETE',450,160,42);text(item.white_name||'White',240,250,27);text(item.black_name||'Black',660,250,27);text('WHITE',240,285,18,'#b9c8ba');text('BLACK',660,285,18,'#b9c8ba');text(Number.isFinite(item.white_rating)?item.white_rating+' Elo':'—',240,326,24);text(Number.isFinite(item.black_rating)?item.black_rating+' Elo':'—',660,326,24);text(item.result||'—',450,270,30,'#d5bf86');if(Number.isFinite(item.rating_delta)&&item.rated){const d=item.rating_delta;text((d>=0?'+':'')+d,240,365,20);text((-d>=0?'+':'')+(-d),660,365,20)}const acc=item.v7_accuracy;if(acc?.white!=null&&acc?.black!=null){text('Accuracy '+acc.white+'%',240,405,18);text('Accuracy '+acc.black+'%',660,405,18)}text((item.control||'')+'  ·  '+(item.rated?'Rated':'Casual'),450,478,24,'#c2d1b7');
  try{can.toBlob(blob=>{if(blob)v71CardPreview(blob);else setStatus('Could not generate result image.')},'image/png')}catch(e){setStatus('Could not generate result image: '+e.message)}}
 
@@ -2929,7 +3029,7 @@ let v71Capability=false,v71AnalysisReported=false,v71BotReported=false,v71Resume
 function v71NotifyBot(playing){if(v71BotReported===playing)return;if(!socket||!connected||!registered||!v71Capability){v71BotReported=false;return}v71BotReported=playing;socket.emit('v71_bot_activity',{playing})}
 function v71AnalysisUsed(){if(v71AnalysisReported||!v71Capability||!connected||!registered)return;v71AnalysisReported=true;v6SocketRequest('v71_analysis_used').catch(()=>{v71AnalysisReported=false})}
 function v71BringToBoard(){if($('botPage').style.display==='block')closeBotPage();closePanel();closeDrawer();closeLobbyRequest();$('gameSettingsModal').style.display='none';panelMode='game';if($('panel'))$('panel').scrollTop=0;}
-function v71Reconnect(){if(document.hidden||!socket||Date.now()-v71ResumeAt<3000)return;v71ResumeAt=Date.now();v80Record("resume_recovery");if(!socket.connected){if(!socket.active&&!telegramSessionFailed&&navigator.onLine!==false)socket.connect();return}if(!registered){registerConnectedSession();return}if(privateInviteId&&!challengeClosed&&privateInviteAuth){v74ChallengeConnected();return}if(gameId&&!gameEnded){if(spectating){if(privateInviteId)socket.emit('join_private_invite',{invite_id:privateInviteId});else socket.emit('watch_game',{game_id:gameId})}else socket.emit('join_game',{game_id:gameId})}}
+function v71Reconnect(){if(document.hidden||!socket||Date.now()-v71ResumeAt<3000)return;v71ResumeAt=Date.now();v80Record("resume_recovery");if(!socket.connected){if(!socket.active&&!telegramSessionFailed&&navigator.onLine!==false)socket.connect();return}if(!registered){if(registeredSocketId===socket.id&&v81RegisterDeadline&&Date.now()>=v81RegisterDeadline)v81RecoverRegistration(socket.id);else if(!v802RetryTimer)registerConnectedSession();return}if(privateInviteId&&!challengeClosed&&privateInviteAuth){v74ChallengeConnected();return}if(gameId&&!gameEnded){if(spectating){if(privateInviteId)socket.emit('join_private_invite',{invite_id:privateInviteId});else socket.emit('watch_game',{game_id:gameId})}else socket.emit('join_game',{game_id:gameId})}}
 function v71Viewers(data){const el=$('v71Spectators');if(!el)return;const n=Number(data?.spectator_count??data?.count??0);el.hidden=!(n>0);arenaText(el,n>0?'◎ '+n+' watching':'');el.onclick=v77SpectatorList}
 function v71FounderMark(el,founder){if(!el)return;el.classList.toggle('v71-founder',!!founder)}
 function v71ProfileClick(side){if(!gameId||!v71Capability)return;if(side==='self'){v6ShowProfile();return}v71ShowProfile({game_id:gameId,color:side})}
@@ -2959,7 +3059,7 @@ function v71CardDownload(){if(!v71CardUrl)return;const a=document.createElement(
 async function v71CardPrepare(){if(!v71CardBlob||!v71Capability||!confirm('Temporarily upload this result image for Telegram download? Anyone with its random link can download it for 10 minutes.'))return;const epoch=v71CardEpoch,blob=v71CardBlob;let btn=$('v71CardPrepare');btn.disabled=true;v71CardStatus('Preparing secure temporary download…');try{const r=await v6SocketRequest('v71_card_link');if(epoch!==v71CardEpoch)return;if(!/^[A-Za-z0-9_-]{32}$/.test(r.code))throw Error('Invalid download ticket');const url=SERVER_URL+'/telegram/result-card/'+r.code;const response=await fetch(url,{method:'POST',headers:{'Content-Type':'image/png'},body:blob});if(!response.ok)throw Error('Temporary upload failed');if(epoch!==v71CardEpoch)return;const native=$('v71CardDownloadNative');native.hidden=false;native.onclick=()=>{try{const tg=window.Telegram?.WebApp;if(tg?.downloadFile&&tg.isVersionAtLeast?.('8.0'))tg.downloadFile({url,file_name:'Chess_Arena_Result.png'});else if(tg?.openLink)tg.openLink(url);else window.open(url,'_blank','noopener')}catch(_){v71CardStatus('Telegram download unavailable; use local image or browser.')}};v71CardStatus('Download is ready for 10 minutes.')}catch(e){if(epoch===v71CardEpoch)v71CardStatus(e.message)}finally{if(epoch===v71CardEpoch)btn.disabled=false}}
 
 let v802ResumeTimer=null;
-function v802ScheduleResume(){clearTimeout(v802ResumeTimer);if(document.hidden)return;v802ResumeTimer=setTimeout(()=>{v802ResumeTimer=null;v71Reconnect()},250)}
+function v802ScheduleResume(e){clearTimeout(v802ResumeTimer);if(document.hidden)return;if(e?.type==='visibilitychange'||e?.type==='pageshow')v81Replaced=false;if(v81Replaced)return;v802ResumeTimer=setTimeout(()=>{v802ResumeTimer=null;v71Reconnect()},250)}
 window.addEventListener('online',v802ScheduleResume);document.addEventListener('visibilitychange',v802ScheduleResume);window.addEventListener('pageshow',e=>{if(e.persisted)v802ScheduleResume()});
 setTimeout(arenaLoadResultSounds,1200);
 setInterval(()=>{if(v75Offer&&v75Offer.expires<=Date.now()/1000){v75Offer=null;v75SyncTakeback()}},1000);
@@ -3081,22 +3181,22 @@ function v78BeforeScore(r){const p=analysisPositions[r.ply-1];return r.coachBefo
 function v78AfterScore(r){const p=analysisPositions[r.ply];return r.coachAfter||v78ScoreFallback(r,p)||v78Score(proCache?.results[r.ply],p)}
 function v78ReviewReady(){return !!(analysisContext?.moves?.length&&!analysisRunning&&proCache?.done&&analysisRecords.length===analysisContext.moves.length&&analysisPositions.length===analysisRecords.length+1)}
 function v78CanStudy(){return !(gameId&&!gameEnded&&!spectating)}
-let v78VoiceListener=false,v78Coach=null,v78CoachMotion=null,v78SpeechSerial=0,v78VoiceTimer=null,v78CoachTimer=null,v78Speaking=false,v78Auto=false,v78VoiceOn=null,v78VoiceName=null;
+let v78Coach=null,v78CoachMotion=null,v78CoachTimer=null,v78Auto=false;
 function v78CoachVisible(){return !!(v78Coach&&!$('v78CoachPage').hidden)}
-function v78StopVoice(){caSpeech=null;arenaText($("v78CoachVoiceStatus"),"");v79Stop();++v78SpeechSerial;clearTimeout(v78VoiceTimer);v78VoiceTimer=null;v78Speaking=false;try{window.speechSynthesis?.cancel()}catch(_){}}
+
 function v78StopCoachAuto(){v78Auto=false;clearTimeout(v78CoachTimer);v78CoachTimer=null;if($('v78CoachAuto'))arenaText($('v78CoachAuto'),'▶ Auto')}
-function v78CloseCoach(){if(!v78CoachVisible())return;v78StopVoice();v78StopCoachAuto();if(v78CoachMotion)v78CoachMotion.clearEffects();$('v78CoachPage').hidden=true;v78Coach=null;v78CoachMotion=null;$('v78CoachBoard').replaceChildren()}
+function v78CloseCoach(){if(!v78CoachVisible())return;v78StopCoachAuto();if(v78CoachMotion)v78CoachMotion.clearEffects();$('v78CoachPage').hidden=true;v78Coach=null;v78CoachMotion=null;$('v78CoachBoard').replaceChildren()}
 function v78OpenCoach(){
  if(!v78ReviewReady()){alert('Complete the game analysis first.');return}
  if(!v78CanStudy()||(analysisContext.source==='bot'&&!botFinished&&analysisContext.result==='*')){alert('Open the coach after your active match is complete.');return}
  v6StopReview();v6ExitCompare(false);v78CloseCoach();
- const context=analysisContext;v78VoiceOn=v6Get('v78CoachVoiceOn',true)!==false;v78VoiceName=v6Get('v78CoachVoiceName','');
+ const context=analysisContext;
  const positions=analysisPositions.map(b=>b.fen()),moves=context.moves.slice();
  // A per-move pair preserves refined before/after values even if adjacent searches differ.
  v78Coach={context,positions,moves,records:analysisRecords.slice(),cache:new Map(),mode:'full',index:1,flip:analysisBoardFlipped,branch:null};
  v78Coach.index=Math.min(moves.length,Math.max(1,analysisIndex||1));
  $('v78CoachPage').hidden=false;$('v78CoachPage').scrollTop=0;v78CoachMotion=new V72ReviewMotion($('v78CoachBoard'));
- if(!v78VoiceListener){v78VoiceListener=true;try{window.speechSynthesis?.addEventListener('voiceschanged',()=>{if(v78CoachVisible())v78CoachVoices()})}catch(_){}}v79Init();v78CoachVoices();v78CoachRender(true);
+ if(!$('v79Portrait').getAttribute('src'))$('v79Portrait').src='coach-v13/portrait.png';v78CoachRender(true);
 }
 function v78CoachKeys(){const c=v78Coach;if(!c)return[];if(c.keys)return c.keys;const a=c.records.filter(r=>['Brilliant','Great','Inaccuracy','Mistake','Blunder','Missed Win'].includes(r.label)||c.moves[r.ply-1]?.promotion||(r.scoreType==='mate'&&r.mate===0)).map(r=>r.ply);return c.keys=a.length?a:[1,c.moves.length].filter((x,i,z)=>x>0&&z.indexOf(x)===i)}
 function v78CoachData(i){const c=v78Coach;if(!c||!i)return null;if(c.cache.has(i))return c.cache.get(i);const r=c.records[i-1],b=v78BeforeScore(r),a=v78AfterScore(r),core=v78CoachCore();
@@ -3114,152 +3214,17 @@ function v78CoachRender(narrate=false){const c=v78Coach;if(!c||!v78CoachVisible(
  $('v78CoachBranch').hidden=!c.branch;arenaText($('v78CoachBranchLabel'),c.branch?.label||'');$('v78CoachQuick').classList.toggle('active',c.mode==='quick');$('v78CoachFull').classList.toggle('active',c.mode==='full');
  $('v78CoachSlider').max=c.branch?c.branch.moves.length:c.moves.length;$('v78CoachSlider').value=c.branch?c.branch.index:c.index;
  $('v78CoachPrev').disabled=c.branch?c.branch.index===0:c.index===0;$('v78CoachNext').disabled=c.branch?c.branch.index===c.branch.moves.length:c.index===c.moves.length;
- arenaText($('v78CoachVoice'),v78VoiceOn?'🔊 Voice on':'🔇 Voice off');$('v78CoachVoice').setAttribute('aria-pressed',String(v78VoiceOn));
- $('ca806Replay').disabled=!!c.branch||!c.index;
- if(narrate&&!c.branch)v78Narrate();else if(v78Auto&&!v78Speaking)v78CoachSchedule();
+ if(v78Auto)v78CoachSchedule();
 }
-// V8.0.6 — narration runs only inside the post-game coach.
-let caSpeech=null;
-function caVoices(){
- try{return (window.speechSynthesis?.getVoices()||[]).filter(v=>/^en(?:[-_]|$)/i.test(v.lang))}catch(_){return []}
-}
-function v78CoachVoices(){
- const sel=$('v78CoachVoiceSelect');sel.replaceChildren();
- const add=(value,name)=>{const o=v6Node('option','',name);o.value=value;sel.appendChild(o)};
- add('','Auto · Full voice');
- const voices=caVoices();
- for(const v of voices)add(v.name,v.name+(v.localService?'':' · online'));
- add('@clips','Original · short clips');
- sel.value=v78VoiceName==='@clips'||voices.some(v=>v.name===v78VoiceName)?v78VoiceName:'';
-}
-function v78PickVoice(){
- const vs=caVoices(),local=vs.filter(v=>v.localService);
- return vs.find(v=>v.name===v78VoiceName)||local.find(v=>/siddh?ant/i.test(v.name))||
- local.find(v=>/^en[-_]IN/i.test(v.lang))||local.find(v=>/\b(male|david|mark|daniel|ravi|ryan)\b/i.test(v.name))||local[0]||null;
-}
-function caReadChess(s){
- const piece={K:'king',Q:'queen',R:'rook',B:'bishop',N:'knight'},digit=['','one','two','three','four','five','six','seven','eight'];
- const square=x=>x[0].toUpperCase()+' '+digit[x[1]];
- return String(s||'').replace(/\b(?:O-O-O|0-0-0|O-O|0-0)([+#]?)(?!\w)/g,(m,end)=>
- (m.split('-').length===3?'castles queenside':'castles kingside')+(end==='#'?', checkmate':end?', check':''))
- .replace(/\b([KQRBN]?)([a-h]?[1-8]?)(x?)([a-h][1-8])(?:=([QRBN]))?([+#]?)(?!\w)/g,
- (m,p,from,take,to,promo,end)=>{
- if(!p&&!take&&!from&&!promo&&!end)return square(to);
- const origin=from?(from.length===2?square(from):digit[from]||from.toUpperCase()):'';
- return (piece[p]||'pawn')+(origin?' from '+origin:'')+(take?' takes ':' to ')+square(to)+(promo?', promotes to '+piece[promo]:'')+(end==='#'?', checkmate':end?', check':'')
- }).replace(/\s+/g,' ').trim()
-}
-function caParts(d){
- const parts=[];
- for(const line of [d.why,d.lesson]){
-  let text=caReadChess(line);
-  while(text.length>155){
-   const head=text.slice(0,156);let n=Math.max(head.lastIndexOf('. '),head.lastIndexOf('; '),head.lastIndexOf(', '));
-   n=n>54?n+1:head.lastIndexOf(' ');if(n<1)n=155;
-   parts.push(text.slice(0,n));text=text.slice(n).trim();
-  }
-  if(text)parts.push(text);
- }
- return parts;
-}
-function caRest(){
- cancelAnimationFrame(v79RAF);v79RAF=0;v79Level=0;
- const cv=$('v79Face');if(cv)cv.getContext('2d').clearRect(0,0,656,600);
-}
-function caAnimate(job,u){
- if(job!==caSpeech||job.u!==u||job.started)return;
- job.started=true;
- const ctx=$('v79Face').getContext('2d'),words=Array.from(u.text.matchAll(/\S+/g));
- let last=0,begin=performance.now(),pos=0,prior=-1;
- const lengths=words.map(w=>(115+Math.min(10,w[0].length)*47+(/[.,;!?]$/.test(w[0])?145:0))/u.rate);
- job.align=i=>{const n=words.findIndex(w=>i>=w.index&&i<w.index+w[0].length);
- if(n>=0){pos=n;begin=performance.now()}};
- function tick(now){
-  if(job!==caSpeech||job.u!==u)return;
-  v79RAF=requestAnimationFrame(tick);if(now-last<32)return;
-  const elapsed=Math.min(90,now-last);last=now;
-  while(pos<words.length-1&&now-begin>=lengths[pos])begin+=lengths[pos++];
-  const w=words[pos][0],t=(now-begin)/lengths[pos],span=/[.,;!?]$/.test(w)?.68:.96;
-  const f=Math.min(1,Math.max(0,t/span)),ch=w[Math.floor(f*w.length)]||'';
-  const peak=/[mbp]/i.test(ch)?.12:/[aeiouy]/i.test(ch)?3.4:1.8;
-  const target=f>=1||document.hidden||window.speechSynthesis.paused?0:peak*(.36+.64*Math.abs(Math.sin(Math.PI*f*Math.ceil(w.length/3))));
-  v79Level+=(target-v79Level)*(1-Math.exp(-elapsed/52));
-  const value=Math.round(v79Level*10)/10;
-  if(prior===value)return;prior=value;ctx.clearRect(0,0,656,600);
-  if(value<.1)return;
-  const low=Math.floor(value);
-  for(const [i,a] of [[low,1],[low+1,value-low]]){
-   const img=v79Frames[i];if(img?.naturalWidth&&a){ctx.globalAlpha=a;ctx.drawImage(img,265,237)}
-  }
-  ctx.globalAlpha=1;
- }
- v79RAF=requestAnimationFrame(tick);
-}
-function v78Narrate(){
- v78StopVoice();clearTimeout(v78CoachTimer);v78CoachTimer=null;
- if(!v78CoachVisible()||!v78VoiceOn||v78Coach.branch||!v78Coach.index){v78CoachSchedule();return}
- v79Init();
- if(v78VoiceName==='@clips'){v79Narrate();return}
- const syn=window.speechSynthesis,d=v78CoachData(v78Coach.index);
- const info=msg=>arenaText($('v78CoachVoiceStatus'),msg);
- if(!syn||typeof SpeechSynthesisUtterance!=='function'){
-  info('Speech unavailable here. Try Chrome or choose short clips.');v78StopCoachAuto();return
- }
- const parts=d?caParts(d):[];
- const job=caSpeech={serial:v78SpeechSerial,u:null,started:false,align:null};
- v78Speaking=true;
- const active=()=>job===caSpeech&&job.serial===v78SpeechSerial;
- function finish(error){
-  if(!active())return;
-  caSpeech=null;clearTimeout(v78VoiceTimer);v78VoiceTimer=null;v78Speaking=false;caRest();
-  if(error){try{syn.cancel()}catch(_){}v78StopCoachAuto();info(error);return}
-  v78CoachSchedule()
- }
- function next(){
-  if(!active())return;
-  if(!parts.length){finish();return}
-  const text=parts.shift();
-  function play(fallback){
-   if(!active())return;
-   const voice=fallback?null:v78PickVoice();
-   const u=job.u=new SpeechSynthesisUtterance(text);
-   job.started=false;job.align=null;
-   if(voice)u.voice=voice;u.lang=voice?.lang||'en-IN';u.rate=1.18;u.pitch=1;
-   const valid=()=>active()&&job.u===u;
-   const release=()=>{job.u=null;clearTimeout(v78VoiceTimer);caRest()};
-   const fail=e=>{
-    if(!valid())return;
-    release();
-    if(voice&&!fallback&&!job.started&&e?.error!=='not-allowed'){play(true);return}
-    finish(e?.error==='not-allowed'?'Tap Replay to allow speech.':'Choose an English voice and tap Replay.');
-   };
-   u.onstart=()=>{if(valid())caAnimate(job,u)};
-   u.onboundary=e=>{if(valid()&&e.name!=='sentence'){caAnimate(job,u);job.align?.(e.charIndex)}};
-   u.onend=()=>{if(!valid())return;release();v78VoiceTimer=setTimeout(next,65)};
-   u.onerror=fail;
-   v78VoiceTimer=setTimeout(()=>{if(valid())finish('Speech timed out. Tap Replay.')},45000);
-   try{syn.speak(u)}catch(e){fail(e)}
-  }
-  play(false)
- }
- next();
-}
-function caReplay(){
- if(!v78CoachVisible()||v78Coach.branch||!v78Coach.index)return;
- if(!v78VoiceOn){v78CoachVoiceToggle();return}
- v78Narrate()
-}
-function v78CoachVoiceToggle(){v78VoiceOn=!v78VoiceOn;v6Save('v78CoachVoiceOn',v78VoiceOn);v78StopVoice();v78CoachRender(v78VoiceOn)}
-function v78CoachVoiceSelect(){v78VoiceName=$('v78CoachVoiceSelect').value;v6Save('v78CoachVoiceName',v78VoiceName);v78CoachRender(true)}
-function v78CoachMode(mode){if(!v78Coach)return;v78StopCoachAuto();v78StopVoice();v78Coach.branch=null;v78Coach.mode=mode;if(mode==='quick'&&!v78CoachKeys().includes(v78Coach.index)){v78Coach.index=v78CoachKeys().find(i=>i>=v78Coach.index)||v78CoachKeys().at(-1)}v78CoachRender(true)}
+function v78CoachMode(mode){if(!v78Coach)return;v78StopCoachAuto();v78Coach.branch=null;v78Coach.mode=mode;if(mode==='quick'&&!v78CoachKeys().includes(v78Coach.index)){v78Coach.index=v78CoachKeys().find(i=>i>=v78Coach.index)||v78CoachKeys().at(-1)}v78CoachRender(true)}
 function v78CoachNextIndex(dir){const c=v78Coach;if(c.mode==='full')return Math.max(0,Math.min(c.moves.length,c.index+dir));const a=v78CoachKeys().filter(i=>dir>0?i>c.index:i<c.index);return a.length?(dir>0?a[0]:a.at(-1)):dir>0?c.moves.length:0}
-function v78CoachJump(i,keep=false){if(!v78Coach)return;if(!keep)v78StopCoachAuto();v78StopVoice();const c=v78Coach;if(c.branch)c.branch.index=Math.max(0,Math.min(c.branch.moves.length,i));else c.index=Math.max(0,Math.min(c.moves.length,i));v78CoachRender(!c.branch)}
+function v78CoachJump(i,keep=false){if(!v78Coach)return;if(!keep)v78StopCoachAuto();const c=v78Coach;if(c.branch)c.branch.index=Math.max(0,Math.min(c.branch.moves.length,i));else c.index=Math.max(0,Math.min(c.moves.length,i));v78CoachRender(!c.branch)}
 function v78CoachStep(dir,keep=false){if(!v78Coach)return;v78CoachJump(v78Coach.branch?v78Coach.branch.index+dir:v78CoachNextIndex(dir),keep)}
-function v78CoachSchedule(){clearTimeout(v78CoachTimer);v78CoachTimer=null;if(!v78Auto||v78Speaking||!v78CoachVisible())return;const c=v78Coach;if(c.branch?c.branch.index>=c.branch.moves.length:c.index>=c.moves.length){v78StopCoachAuto();return}v78CoachTimer=setTimeout(()=>{if(v78Auto)v78CoachStep(1,true)},c.branch?650:1250)}
+function v78CoachSchedule(){clearTimeout(v78CoachTimer);v78CoachTimer=null;if(!v78Auto||!v78CoachVisible())return;const c=v78Coach;if(c.branch?c.branch.index>=c.branch.moves.length:c.index>=c.moves.length){v78StopCoachAuto();return}v78CoachTimer=setTimeout(()=>{if(v78Auto)v78CoachStep(1,true)},c.branch?650:Math.max(4500,Math.min(14000,900+310*(( $('v78CoachExplain').textContent+' '+$('v78CoachLesson').textContent).trim().split(/\s+/).length))))}
 function v78CoachToggleAuto(){if(!v78Coach)return;if(v78Auto){v78StopCoachAuto();return}const c=v78Coach;if(c.branch?c.branch.index>=c.branch.moves.length:c.index>=c.moves.length){if(c.branch)c.branch.index=0;else c.index=0}v78Auto=true;arenaText($('v78CoachAuto'),'Ⅱ Pause');v78CoachRender(!c.branch);}
-function v78CoachLine(kind){const c=v78Coach,d=v78CoachData(c?.index);if(!c||!d)return;v78StopCoachAuto();v78StopVoice();const i=c.index,p=kind==='best'?d.alt:[{move:c.moves[i-1],fen:c.positions[i]},...d.real];if(!p.length)return;c.branch={moves:p.map(x=>x.move),positions:[c.positions[i-1],...p.map(x=>x.fen)],index:0,label:kind==='best'?'Preferred line':'Played continuation'};v78Auto=true;arenaText($('v78CoachAuto'),'Ⅱ Pause');v78CoachRender()}
+function v78CoachLine(kind){const c=v78Coach,d=v78CoachData(c?.index);if(!c||!d)return;v78StopCoachAuto();const i=c.index,p=kind==='best'?d.alt:[{move:c.moves[i-1],fen:c.positions[i]},...d.real];if(!p.length)return;c.branch={moves:p.map(x=>x.move),positions:[c.positions[i-1],...p.map(x=>x.fen)],index:0,label:kind==='best'?'Preferred line':'Played continuation'};v78Auto=true;arenaText($('v78CoachAuto'),'Ⅱ Pause');v78CoachRender()}
 function v78CoachReturn(){if(!v78Coach)return;v78StopCoachAuto();v78Coach.branch=null;v78CoachRender(true)}
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&v78CoachVisible()){v78StopCoachAuto();v78StopVoice()}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&v78CoachVisible()){v78StopCoachAuto()}});
 function v78ResetReview(){v78CloseCoach();if($('v78CoachBtn'))$('v78CoachBtn').hidden=true;if($('v78Story')){$('v78Story').open=false;arenaText($('v78StoryContent'),'Complete the review to see the game story.')}v78VisionOn=false;v78ClearVision()}
 function v78CoachCompleted(partial){const b=$('v78CoachBtn');if(b)b.hidden=!!partial;if($('v78Story')?.open)v78GameStory();
  // The requested coach starts only when this exact review is fully complete.
@@ -3303,12 +3268,6 @@ function v781ShowLine(){const b=v6Branch;if(!v781PositionMode||!b?.pv?.length)re
 function v78BotPresetReset(){v78BotPresetFen=null;if($('v78BotPreset'))$('v78BotPreset').hidden=true}
 // Voice is never activated until the dedicated review is opened.
 
-
-// V7.9: lazy-loaded, review-only approved avatar and prerecorded reactions.
-let v79Audio=null,v79Frames=null,v79RAF=0,v79Level=0;
-function v79Init(){if(v79Audio)return; $('v79Portrait').src="coach-v13/portrait.png";v79Frames=["coach-v13/mouth-0.png", "coach-v13/mouth-1.png", "coach-v13/mouth-2.png", "coach-v13/mouth-3.png", "coach-v13/mouth-4.png", "coach-v13/mouth-5.png"].map(src=>{const i=new Image();i.src=src;return i});v79Audio=new Audio();v79Audio.preload='metadata';v79Audio.preload='none';}
-function v79Stop(){cancelAnimationFrame(v79RAF);v79RAF=0;v79Level=0;if(v79Audio){v79Audio.pause();v79Audio.onended=null;v79Audio.onerror=null;}const cv=$('v79Face');if(cv)cv.getContext('2d').clearRect(0,0,656,600);}
-function v79Narrate(){v79Init();if(!v79Audio.src)v79Audio.src='coach-v13/voice.wav';const r=v78Coach.records[v78Coach.index-1],grade=r?.label;const clip=grade==='Brilliant'?[5.886,6.45]:['Best','Excellent','Great','Good'].includes(grade)?[0,1.02]:['Mistake','Blunder','Inaccuracy','Missed Win'].includes(grade)?[9.542,14.302]:null;if(!clip){arenaText($('v78CoachVoiceStatus'),'No short clip. Choose Auto for the full explanation.');v78CoachSchedule();return}const a=v79Audio,serial=v78SpeechSerial,cv=$('v79Face'),ctx=cv.getContext('2d'),env=[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.119, 0.51, 0.854, 0.619, 0.256, 0.246, 0.562, 0.854, 0.81, 0.472, 0.39, 0.716, 1.0, 1.0, 1.0, 1.0, 0.789, 0.745, 0.84, 0.979, 1.0, 1.0, 1.0, 1.0, 0.889, 0.753, 0.685, 0.575, 0.429, 0.279, 0.166, 0.099, 0.071, 0.044, 0.011, 0.0, 0.0, 0.0, 0.001, 0.005, 0.009, 0.011, 0.011, 0.004, 0.0, 0.0, 0.0, 0.0, 0.106, 0.417, 0.741, 0.787, 0.522, 0.256, 0.099, 0.038, 0.18, 0.685, 1.0, 1.0, 0.671, 0.238, 0.09, 0.218, 0.503, 0.598, 0.584, 0.492, 0.313, 0.249, 0.437, 0.768, 0.743, 0.631, 0.459, 0.269, 0.3, 0.595, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.932, 0.663, 0.484, 0.36, 0.346, 0.522, 0.662, 0.51, 0.416, 0.377, 0.299, 0.366, 0.732, 0.93, 0.835, 0.699, 0.619, 0.468, 0.283, 0.204, 0.497, 1.0, 1.0, 0.796, 0.429, 0.181, 0.051, 0.006, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.065, 0.232, 0.405, 0.602, 0.671, 0.477, 0.209, 0.061, 0.051, 0.12, 0.312, 0.778, 1.0, 1.0, 0.907, 0.55, 0.243, 0.126, 0.109, 0.095, 0.229, 0.653, 0.937, 0.833, 0.588, 0.313, 0.096, 0.011, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.052, 0.259, 0.527, 0.567, 0.359, 0.157, 0.055, 0.017, 0.018, 0.05, 0.191, 0.577, 0.954, 1.0, 1.0, 1.0, 0.937, 0.954, 0.977, 0.806, 0.56, 0.422, 0.505, 0.719, 0.772, 0.702, 0.66, 0.654, 0.622, 0.582, 0.679, 0.819, 0.876, 0.895, 0.854, 0.681, 0.365, 0.157, 0.082, 0.227, 0.685, 1.0, 1.0, 1.0, 0.959, 0.649, 0.266, 0.068, 0.016, 0.027, 0.063, 0.043, 0.009, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.039, 0.19, 0.495, 0.819, 0.934, 0.538, 0.172, 0.054, 0.051, 0.102, 0.137, 0.219, 0.477, 0.656, 0.659, 0.662, 0.546, 0.377, 0.364, 0.405, 0.375, 0.247, 0.221, 0.434, 0.563, 0.512, 0.323, 0.17, 0.153, 0.23, 0.307, 0.326, 0.233, 0.079, 0.015, 0.024, 0.096, 0.248, 0.306, 0.266, 0.248, 0.205, 0.123, 0.052, 0.021, 0.003, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.018, 0.086, 0.142, 0.152, 0.142, 0.238, 0.69, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.761, 0.555, 0.391, 0.241, 0.204, 0.26, 0.129, 0.02, 0.0, 0.0, 0.009, 0.023, 0.031, 0.032, 0.026, 0.016, 0.004, 0.0, 0.0, 0.0, 0.0, 0.08, 0.364, 0.81, 1.0, 1.0, 0.513, 0.203, 0.133, 0.123, 0.13, 0.279, 0.684, 1.0, 1.0, 1.0, 0.98, 0.862, 0.747, 0.684, 0.657, 0.668, 0.536, 0.26, 0.075, 0.017, 0.001, 0.0, 0.046, 0.323, 0.755, 0.768, 0.499, 0.217, 0.078, 0.035, 0.016, 0.059, 0.193, 0.282, 0.245, 0.159, 0.184, 0.445, 0.838, 0.942, 0.682, 0.306, 0.144, 0.203, 0.426, 0.882, 1.0, 0.948, 0.737, 0.646, 0.657, 0.71, 0.775, 0.808, 0.783, 0.819, 0.896, 0.978, 1.0, 0.959, 0.784, 0.548, 0.404, 0.422, 0.41, 0.27, 0.182, 0.283, 0.355, 0.37, 0.394, 0.44, 0.548, 0.66, 0.592, 0.384, 0.217, 0.146, 0.13, 0.147, 0.227, 0.39, 0.568, 0.671, 0.659, 0.641, 0.63, 0.539, 0.42, 0.327, 0.235, 0.21, 0.281, 0.381, 0.403, 0.353, 0.252, 0.142, 0.098, 0.176, 0.301, 0.341, 0.305, 0.257, 0.218, 0.216, 0.234, 0.234, 0.203, 0.161, 0.123, 0.096, 0.071, 0.042, 0.015, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.043, 0.179, 0.435, 0.926, 1.0, 1.0, 1.0, 1.0, 0.977, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.998, 0.932, 0.78, 0.527, 0.403, 0.44, 0.633, 0.782, 0.763, 0.612, 0.421, 0.275, 0.193, 0.206, 0.367, 0.525, 0.547, 0.396, 0.179, 0.067, 0.074, 0.193, 0.324, 0.348, 0.276, 0.234, 0.269, 0.241, 0.096, 0.015, 0.037, 0.194, 0.439, 0.555, 0.527, 0.378, 0.165, 0.044, 0.026, 0.05, 0.029, 0.002, 0.0, 0.0, 0.0, 0.0, 0.003, 0.008, 0.011, 0.011, 0.009, 0.006, 0.001, 0.0, 0.0, 0.0, 0.0, 0.022, 0.177, 0.599, 1.0, 1.0, 0.902, 0.636, 0.621, 0.88, 1.0, 1.0, 1.0, 1.0, 0.865, 0.692, 0.861, 1.0, 1.0, 0.733, 0.319, 0.193, 0.439, 0.982, 1.0, 0.846, 0.563, 0.495, 0.59, 0.692, 0.606, 0.457, 0.468, 0.503, 0.472, 0.339, 0.278, 0.467, 0.568, 0.501, 0.411, 0.34, 0.275, 0.237, 0.193, 0.135, 0.087, 0.051, 0.025, 0.004, 0.0, 0.0, 0.006, 0.024, 0.071, 0.232, 0.45, 0.656, 0.937, 1.0, 1.0, 1.0, 1.0, 1.0, 0.949, 0.765, 0.551, 0.331, 0.176, 0.154, 0.163, 0.246, 0.531, 0.718, 0.707, 0.728, 0.741, 0.742, 0.743, 0.728, 0.625, 0.385, 0.154, 0.048, 0.033, 0.046, 0.026, 0.001, 0.0, 0.0, 0.005, 0.008, 0.012, 0.01, 0.005, 0.002, 0.0, 0.0, 0.0, 0.075, 0.265, 0.411, 0.399, 0.267, 0.15, 0.159, 0.285, 0.392, 0.653, 0.778, 0.737, 0.782, 0.808, 0.697, 0.562, 0.587, 0.74, 0.759, 0.603, 0.368, 0.199, 0.141, 0.229, 0.396, 0.382, 0.212, 0.097, 0.091, 0.155, 0.322, 0.437, 0.442, 0.381, 0.327, 0.296, 0.266, 0.225, 0.194, 0.22, 0.251, 0.213, 0.149, 0.106, 0.067, 0.029, 0.003, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];let last=0;const done=(error=false)=>{if(serial!==v78SpeechSerial)return;v79Stop();clearTimeout(v78VoiceTimer);v78VoiceTimer=null;v78Speaking=false;if(error)arenaText($('v78CoachVoiceStatus'),'Tap voice off/on to retry playback.');v78CoachSchedule()};function tick(now){if(serial!==v78SpeechSerial)return;if(a.currentTime>=clip[1]||a.ended){done();return}const dt=Math.min(50,now-last||16);last=now;const n=a.currentTime*50,j=Math.floor(n),amp=(env[j]||0)*(1-(n-j))+(env[j+1]||0)*(n-j);v79Level+=(Math.pow(amp,.8)*3.25-v79Level)*(1-Math.exp(-dt/42));ctx.clearRect(0,0,656,600);const lo=Math.floor(v79Level),hi=Math.min(5,lo+1);if(v79Level>.06){for(const [i,alpha] of [[lo,1],[hi,v79Level-lo]]){const f=v79Frames[i];if(f?.complete&&f.naturalWidth){ctx.globalAlpha=alpha;ctx.drawImage(f,265,237)}}ctx.globalAlpha=1}v79RAF=requestAnimationFrame(tick)}try{a.currentTime=clip[0];v78Speaking=true;a.onended=()=>done();a.onerror=()=>done(true);a.play().then(()=>{if(serial!==v78SpeechSerial)return;v79RAF=requestAnimationFrame(tick)}).catch(()=>done(true));v78VoiceTimer=setTimeout(()=>done(true),20000)}catch(_){done(true)}}
 
 initializeChessArena();
 </script>
