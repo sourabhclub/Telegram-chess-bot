@@ -753,7 +753,7 @@ def invite_row(invite_id, conn=None):
     if conn is None:
         with db_connect() as connection:
             return invite_row(invite_id, connection)
-    row = conn.execute('SELECT i.*,p.username AS setter_username,o.username AS owner_username FROM telegram_invites i LEFT JOIN players p ON p.token=i.settings_setter LEFT JOIN players o ON o.token=i.owner_token WHERE i.invite_id=?', (invite_id,)).fetchone()
+    row = conn.execute('SELECT i.*,p.username AS setter_username,o.username AS owner_username,o.rating AS owner_rating FROM telegram_invites i LEFT JOIN players p ON p.token=i.settings_setter LEFT JOIN players o ON o.token=i.owner_token WHERE i.invite_id=?', (invite_id,)).fetchone()
     return dict(row) if row else None
 
 
@@ -2832,12 +2832,14 @@ def _invite_view(invite, token, conn):
     setter_profile = {'username': name} if name is not None else None
     can_join = invite['status'] == 'waiting' and not invite.get('opponent_token') and not is_owner
     role = 'player' if is_owner or is_opponent or can_join else 'spectator'
-    owner_name = invite.get('owner_username')
-    if 'owner_username' not in invite:
-        owner = conn.execute('SELECT username FROM players WHERE token=?', (invite['owner_token'],)).fetchone()
-        owner_name = owner['username'] if owner else None
+    # Never expose the anonymous sender on an unconfigured inline challenge.
+    owner_name, owner_rating = invite.get('owner_username'), invite.get('owner_rating')
+    if not anonymous and ('owner_username' not in invite or 'owner_rating' not in invite):
+        owner = conn.execute('SELECT username,rating FROM players WHERE token=?', (invite['owner_token'],)).fetchone()
+        owner_name, owner_rating = (owner['username'], owner['rating']) if owner else (None, None)
     return {'invite_id': invite['invite_id'], 'status': invite['status'], 'role': role,
             'owner_username': None if anonymous else owner_name,
+            'owner_rating': None if anonymous else owner_rating,
             'is_owner': is_owner, 'is_opponent': is_opponent, 'can_join': can_join, 'settings_locked': bool(settings),
             'settings': settings, 'settings_setter': setter_profile, 'owner_ready': bool(invite['owner_ready']),
             'opponent_ready': bool(invite['opponent_ready']), 'opponent_joined': bool(invite.get('opponent_token')),
@@ -2865,8 +2867,11 @@ def _challenge_response(invite_id, action, settings=None, socket_token=None, soc
             fast = None
             if action == 'settings':
                 fast = conn.execute(
-                    "UPDATE telegram_invites SET owner_token=?,settings_json=?,settings_setter=?,opponent_token=NULL,owner_ready=0,opponent_ready=0 WHERE invite_id=? AND inline_sender_token IS NOT NULL AND settings_json IS NULL AND status='waiting' AND created>=? RETURNING *",
-                    (token,json.dumps(settings),token,invite_id,time.time()-86400)).fetchone()
+                    "UPDATE telegram_invites SET owner_token=?,settings_json=?,settings_setter=?,opponent_token=NULL,owner_ready=0,opponent_ready=0 "
+                    "WHERE invite_id=? AND inline_sender_token IS NOT NULL AND settings_json IS NULL AND status='waiting' AND created>=? "
+                    "RETURNING *, (SELECT username FROM players WHERE token=?) AS setter_username, "
+                    "(SELECT username FROM players WHERE token=?) AS owner_username, (SELECT rating FROM players WHERE token=?) AS owner_rating",
+                    (token,json.dumps(settings),token,invite_id,time.time()-86400,token,token,token)).fetchone()
             if action == 'settings' and fast is None:
                 fast = conn.execute(
                     "UPDATE telegram_invites SET settings_json=?,settings_setter=? WHERE invite_id=? "
@@ -3151,14 +3156,13 @@ def create_telegram_invite_for_user(telegram_user_id, username='', first_name=''
                 INSERT INTO players(token,username,rating,avatar) VALUES(?,?,1200,'')
                 ON CONFLICT(token) DO UPDATE SET username=CASE WHEN excluded.username='Telegram player' THEN players.username ELSE excluded.username END RETURNING token
                 )
-                INSERT INTO telegram_invites(invite_id,owner_token,created)
-                SELECT ?,token,? FROM player_ready''', (token,label,invite_id,time.time()))
+                INSERT INTO telegram_invites(invite_id,owner_token,created,inline_sender_token)
+                SELECT ?,token,?,? FROM player_ready''',
+                (token,label,invite_id,time.time(),token if anonymous_inline else None))
         else:
             token, _ = _upsert_telegram_player(conn, telegram_user_id, first_name, '', last_name, username)
-            conn.execute('INSERT INTO telegram_invites(invite_id,owner_token,created) VALUES(?,?,?)',
-                         (invite_id, token, time.time()))
-        if anonymous_inline:
-            conn.execute('UPDATE telegram_invites SET inline_sender_token=? WHERE invite_id=?', (token,invite_id))
+            conn.execute('INSERT INTO telegram_invites(invite_id,owner_token,created,inline_sender_token) VALUES(?,?,?,?)',
+                         (invite_id, token, time.time(), token if anonymous_inline else None))
     with PLAYER_CACHE_LOCK:
         PLAYER_CACHE.pop(token, None)
     return invite_id

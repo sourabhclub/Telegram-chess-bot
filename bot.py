@@ -243,12 +243,14 @@ def inline_invite_keyboard(invite_id):
 async def inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Keep the proven single-tap article result; not a gallery or GIF picker."""
     query = update.inline_query
+    started = time.monotonic()
     try:
         from server import create_telegram_invite_for_user
         user = query.from_user
         invite_id = await asyncio.to_thread(
             create_telegram_invite_for_user, user.id, user.username or "",
             user.first_name or "", user.last_name or "", anonymous_inline=True)
+        persisted = time.monotonic()
         result = InlineQueryResultArticle(
             id="S" + invite_id,
             title="♟ Chess Challenge",
@@ -262,6 +264,7 @@ async def inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             reply_markup=inline_invite_keyboard(invite_id),
         )
         await query.answer([result], cache_time=0, is_personal=True)
+        logger.info('Inline challenge timing: persistence=%.3fs answer=%.3fs', persisted-started, time.monotonic()-persisted)
     except Exception as exc:
         logger.warning("Could not create inline private invitation (%s)", type(exc).__name__)
         try:
@@ -443,12 +446,13 @@ PENDING_CARDS_SQL = """SELECT a.invite_id,a.inline_id,a.animated,a.stage,i.statu
   po.username AS owner_name,po.rating AS owner_rating,
   pp.username AS opponent_name,pp.rating AS opponent_rating,
   h.white_name,h.black_name,h.result,h.white_rating,h.black_rating,
-  h.control AS history_control,h.rated AS history_rated,g.state_json AS live_state
+  h.control AS history_control,h.rated AS history_rated,COALESCE(a_g.state_json,g.state_json) AS live_state
   FROM arena_v77_inline a JOIN telegram_invites i ON i.invite_id=a.invite_id
   LEFT JOIN players po ON po.token=i.owner_token
   LEFT JOIN players pp ON pp.token=i.opponent_token
   LEFT JOIN history h ON h.game_id=i.game_id
   LEFT JOIN private_game_state g ON g.game_id=i.game_id
+  LEFT JOIN active_games a_g ON a_g.game_id=i.game_id
   WHERE a.stage NOT IN ('unavailable','expired')
     AND (a.stage='new'
       OR (i.status IN ('started','finished','cancelled') AND a.stage<>i.status)
@@ -486,6 +490,10 @@ def permanently_unavailable(exc):
 async def edit_card(bot, row):
     """One durable state transition, with a playable text/caption fallback."""
     target = card_target(row)
+    if target == "configured" and (not row.get("owner_name") or not isinstance(row.get("owner_rating"), (int, float))):
+        # A temporarily missing join is not a reason to publish an incorrect
+        # identity or invent 1200 Elo. Leave the durable stage retryable.
+        return row["stage"], bool(row["animated"])
     if target == "finished" and row.get("result") not in RESULT_CODES:
         return row["stage"], bool(row["animated"])  # Wait for durable history.
     caption, keyboard = v77_card_fields(row)
