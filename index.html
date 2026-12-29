@@ -1210,12 +1210,33 @@ body:not(.v7-zen) #botPage #botGame[style*="display: block"]{display:grid!import
 #v91DeepMove:disabled{opacity:.55;cursor:not-allowed}
 @media(max-width:400px){#v78CoachPage .v78-coach-verdict{font-size:12px;grid-template-columns:minmax(68px,auto) minmax(0,1fr) auto}}
 </style>
+<style id="v92SafePremium">
+/* Paint-only live board changes: no per-square gradients, filters, shadows or motion overrides. */
+:root[data-theme="arena"]{--arena-play-bg:#09241d;--arena-play-text:#f5eedc;--arena-play-muted:#b3c7b9;--arena-play-green:#d9bf79;--arena-play-border:#496b56}
+:root[data-theme="arena"] body:has(#v9Home[hidden]){background:#09241d!important;color:#f5eedc!important}
+:root[data-theme="arena"] .app-header{background:#08231b!important;border-bottom:1px solid #a88b4e;color:#ead095!important}
+.app-header .brand{font-family:Georgia,serif;font-weight:700;color:#ead095!important}.app-header .brand-mark{color:#e2c477!important}
+:root[data-theme="arena"] .app-header .online-pill{background:#102d22;border-color:#66834c;color:#c9e5a5}
+:root[data-theme="arena"] :is(#board,#botBoard,#analysisBoard,#replayBoard,#v78CoachBoard,#v6PuzzleBoard,#v804WaitingBoard,.v7-training-board){border-color:#c6a45c!important;outline:2px solid #c6a45c;outline-offset:-1px}
+:root[data-v9board="classic"] .square.light{--arena-square-base:#eee8c9}
+:root[data-v9board="classic"] .square.dark{--arena-square-base:#42623a}
+:root[data-v9board="classic"] :is(#board,#botBoard,#analysisBoard,#replayBoard,#v78CoachBoard,#v6PuzzleBoard,#v804WaitingBoard,.v7-training-board) .square.light:not(.last):not(.selected):not(.check){background-color:#eee8c9}
+:root[data-v9board="classic"] :is(#board,#botBoard,#analysisBoard,#replayBoard,#v78CoachBoard,#v6PuzzleBoard,#v804WaitingBoard,.v7-training-board) .square.dark:not(.last):not(.selected):not(.check){background-color:#42623a}
+:root[data-theme="arena"] #gamePage>.board-wrap{background:#b99a52;border-color:#e6cc85}
+:root[data-theme="arena"] #gamePage>.player-card,:root[data-theme="arena"] #botPage #botGame>.bot-player{background:#103127!important;border:1px solid #557761!important;color:#f5eedc!important}
+:root[data-theme="arena"] #gamePage .player-clock,:root[data-theme="arena"] #botGame .bot-clock{border:1px solid #c6a45c;color:#f5eedc;background:#09241d}
+:root[data-theme="arena"] #bottom{background:#0b2b21!important;border-color:#557761!important}
+:root[data-theme="arena"] #gamePage #settingsBtn,:root[data-theme="arena"] #gamePage .game-actions button{background:#12382b!important;border:1px solid #557761!important;color:#f5eedc!important}
+:root[data-theme="arena"] #gamePage #findBtn{background:#d9bf79!important;color:#12291e!important}
+#analysisView button,#v78CoachPage button{touch-action:manipulation}
+@media(min-width:1000px) and (orientation:landscape){#gamePage.active-page>.board-wrap{align-self:start!important}#gamePage.active-page>#myPlayerCard{align-self:start!important}}
+</style>
 </head>
 <body><section id="v9Home" hidden aria-label="Chess Arena Home"><header><span class="v9brand">♞ CHESS ARENA</span><nav><button onclick="v9Go('play')">Play</button><button onclick="v9Go('bot')">Play with Bot</button><button onclick="v9Go('analysis')">Analyze</button><button onclick="v9Go('training')">Training</button><button onclick="v9Go('puzzles')">Puzzles</button></nav><span id="v9Status" class="v9status">Connecting</span><button onclick="v9Go('menu')" aria-label="Menu">☰</button></header><div class="v9hero"><div><small>THE NEXT GENERATION CHESS EXPERIENCE</small><h1>CHESS HAS NEVER LOOKED <em>LIKE THIS.</em></h1><p>Play. Improve. Compete.</p><div class="v9actions"><button class="v9primary" onclick="v9Go('play')">▶ PLAY ONLINE</button><button onclick="v9Go('bot')">♞ PLAY WITH BOT</button></div></div><img class="v9art" src="arena-v9/hero-clean.webp" alt="Cinematic chess artwork"><div class="v9cards"><button onclick="v9Go('public')">REAL GAMES<br>Watch live</button><button onclick="v9Go('analysis')">IMPROVE<br>Game Analysis</button><button onclick="v9Go('puzzles')">TRAINING &amp; PUZZLES</button><button onclick="v9Go('tour')">COMPETE<br>Tournaments</button></div></div><footer><button onclick="v9Go('play')">♟ Play</button><button onclick="v9Go('analysis')">▥ Analyze</button><button onclick="v9Go('puzzles')">◇ Puzzles</button><button onclick="v9Go('tour')">♛ Events</button><button onclick="v9Go('profile')">♙ Profile</button></footer></section><section id="v9Appearance" hidden><article><h2>Board &amp; Pieces</h2><label>Board<select id="v9BoardSelect" onchange="v9Preview()"><option value="classic">Classic Green</option><option value="walnut">Royal Walnut</option><option value="ivory">Ivory &amp; Gold</option><option value="marble">Marble</option><option value="bw">Premium Black &amp; White</option></select></label><label>Pieces<select id="v9PieceSelect" onchange="v9Preview()"><option value="maestro">Maestro</option><option value="cburnett">Classic</option><option value="merida">Modern Minimal (Merida)</option><option value="staunty">Royal Staunton</option><option value="royal3d">Royal 3D · Ivory &amp; Obsidian</option></select></label><div id="v9Preview"></div><button onclick="v9Apply()">Apply</button> <button onclick="v9Reset()">Restore Default</button> <button onclick="$('v9Appearance').hidden=true">Cancel</button></article></section>
 <div id="arenaBootSplash" role="status" style="position:fixed;inset:0;z-index:99999;background:radial-gradient(ellipse at 50% 20%,#213b2d,#101b16 70%);color:#edf1e7;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;font-family:Arial,sans-serif"><strong style="font-size:25px;color:#c9b781">♞ Chess Arena</strong><span id="arenaBootMessage" style="font-size:14px;color:#becbc0">Opening Chess Arena…</span><button id="arenaBootRetry" hidden type="button" onclick="location.reload()">Retry loading</button></div>
 <div class="app-header">
   <button class="icon-btn" onclick="openDrawer()" aria-label="Open menu">☰</button>
-  <button type="button" class="brand v9-home-shortcut" onclick="v9HomeShortcut()" aria-label="Chess Arena Home" title="Home"><span class="brand-mark">⌂</span><span>Chess Arena</span></button>
+  <button type="button" class="brand v9-home-shortcut" onclick="v9HomeShortcut()" aria-label="Chess Arena Home" title="Home"><span class="brand-mark">♛</span><span>Chess Arena</span></button>
   <nav class="v906-nav" aria-label="Desktop navigation"><button type="button" onclick="v906Nav('play')">Play</button><button type="button" onclick="v906Nav('bot')">Play with Bot</button><button type="button" onclick="v906Nav('analysis')">Analyze</button><button type="button" onclick="v906Nav('training')">Training</button><button type="button" onclick="v906Nav('puzzles')">Puzzles</button></nav><div class="online-pill"><i></i> Online</div>
   <button class="icon-btn profile-shortcut" onclick="v6ShowProfile()" aria-label="Profile">♙</button>
 </div>
