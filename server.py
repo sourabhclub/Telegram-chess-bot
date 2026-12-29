@@ -3403,6 +3403,22 @@ def v84_notify_tournament(e):
         if sid:socketio.emit('v84_tournament_notice',{'id':e['id'],'title':e['title'],'message':msg},to=sid)
 
 # Tournament operations are authenticated; only Founder can publish/start/cancel.
+def v101_achievement_summary(conn, token):
+    rows = conn.execute("""SELECT COUNT(*) AS games,
+        COALESCE(SUM(CASE WHEN (white_token=? AND result='1-0') OR (black_token=? AND result='0-1') THEN 1 ELSE 0 END),0) AS wins,
+        COALESCE(SUM(CASE WHEN result='1/2-1/2' THEN 1 ELSE 0 END),0) AS draws
+        FROM history WHERE white_token=? OR black_token=?""", (token,token,token,token)).fetchone()
+    games,wins,draws = (int(rows[k]) for k in ('games','wins','draws'))
+    awards = [{'name': name, 'earned': value >= target, 'progress': min(value,target), 'target': target}
+              for name,value,target in [('First match',games,1),('First victory',wins,1),('Ten victories',wins,10),('Veteran',games,50),('Centurion',games,100)]]
+    return {'ok':True,'games':games,'wins':wins,'draws':draws,'awards':awards,
+            'title':'Centurion' if games>=100 else 'Veteran' if games>=50 else 'Commander' if wins>=10 else 'Knight' if wins else 'Challenger'}
+
+@secure_event('v101_achievements')
+def v101_achievements(data):
+    with db_connect() as conn:
+        return v101_achievement_summary(conn,SID_TOKENS[request.sid])
+
 @secure_event('v10_leaderboard')
 def v10_leaderboard(data):
     category = data.get('category', 'Overall')
