@@ -610,7 +610,7 @@ def init_db():
                     black_rating INTEGER DEFAULT 1200, rated INTEGER DEFAULT 1)''',
                 '''CREATE TABLE IF NOT EXISTS telegram_invites (
                     invite_id TEXT PRIMARY KEY, owner_token TEXT NOT NULL, opponent_token TEXT,
-                    settings_json TEXT, settings_setter TEXT, owner_ready INTEGER NOT NULL DEFAULT 0,
+                    settings_json TEXT, settings_setter TEXT, inline_sender_token TEXT, owner_ready INTEGER NOT NULL DEFAULT 0,
                     opponent_ready INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'waiting',
                     game_id TEXT, created DOUBLE PRECISION NOT NULL)''',
                 '''CREATE TABLE IF NOT EXISTS private_game_state (
@@ -637,6 +637,7 @@ def init_db():
                 "ALTER TABLE history ADD COLUMN IF NOT EXISTS rated INTEGER DEFAULT 1",
                 "ALTER TABLE private_game_chat ADD COLUMN IF NOT EXISTS avatar TEXT DEFAULT ''",
                 "ALTER TABLE telegram_invites ADD COLUMN IF NOT EXISTS settings_setter TEXT",
+                "ALTER TABLE telegram_invites ADD COLUMN IF NOT EXISTS inline_sender_token TEXT",
             ):
                 fields = statement.split()
                 table, column = fields[2], fields[8]
@@ -659,7 +660,7 @@ def init_db():
                 rated INTEGER DEFAULT 1)''')
             conn.execute('''CREATE TABLE IF NOT EXISTS telegram_invites (
                 invite_id TEXT PRIMARY KEY, owner_token TEXT NOT NULL, opponent_token TEXT,
-                settings_json TEXT, settings_setter TEXT, owner_ready INTEGER NOT NULL DEFAULT 0,
+                settings_json TEXT, settings_setter TEXT, inline_sender_token TEXT, owner_ready INTEGER NOT NULL DEFAULT 0,
                 opponent_ready INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'waiting',
                 game_id TEXT, created REAL NOT NULL)''')
             conn.execute('''CREATE TABLE IF NOT EXISTS private_game_state (
@@ -681,6 +682,8 @@ def init_db():
             if 'avatar' not in chat_columns:
                 conn.execute("ALTER TABLE private_game_chat ADD COLUMN avatar TEXT DEFAULT ''")
             invite_columns = {row['name'] for row in conn.execute('PRAGMA table_info(telegram_invites)').fetchall()}
+            if 'inline_sender_token' not in invite_columns:
+                conn.execute('ALTER TABLE telegram_invites ADD COLUMN inline_sender_token TEXT')
             if 'settings_setter' not in invite_columns:
                 conn.execute('ALTER TABLE telegram_invites ADD COLUMN settings_setter TEXT')
         v6_schema(conn, existing_columns if USE_POSTGRES else None)
@@ -2802,9 +2805,9 @@ def _claim_invite_in_transaction(conn, invite, token):
     if token != invite['owner_token'] and not invite['opponent_token'] and invite['status'] == 'waiting':
         row = conn.execute(
             "UPDATE telegram_invites SET opponent_token=? WHERE invite_id=? "
-            "AND opponent_token IS NULL AND status='waiting' AND created>=? RETURNING *, "
+            "AND opponent_token IS NULL AND owner_token<>? AND settings_json IS NOT NULL AND status='waiting' AND created>=? RETURNING *, "
             "(SELECT username FROM players WHERE token=telegram_invites.settings_setter) AS setter_username",
-            (token, invite['invite_id'], time.time()-86400)).fetchone()
+            (token, invite['invite_id'], token, time.time()-86400)).fetchone()
         if row is not None:
             return dict(row), True
         current = invite_row(invite['invite_id'], conn)
@@ -2815,7 +2818,8 @@ def _claim_invite_in_transaction(conn, invite, token):
 
 
 def _invite_view(invite, token, conn):
-    is_owner = token == invite['owner_token']
+    anonymous = bool(invite.get('inline_sender_token') and not invite.get('settings_json'))
+    is_owner = not anonymous and token == invite['owner_token']
     is_opponent = token == invite.get('opponent_token')
     settings = json.loads(invite['settings_json']) if invite.get('settings_json') else None
     # The UI needs only the display name; avoid loading or invalidating a full player profile.
@@ -2833,7 +2837,7 @@ def _invite_view(invite, token, conn):
         owner = conn.execute('SELECT username FROM players WHERE token=?', (invite['owner_token'],)).fetchone()
         owner_name = owner['username'] if owner else None
     return {'invite_id': invite['invite_id'], 'status': invite['status'], 'role': role,
-            'owner_username': owner_name,
+            'owner_username': None if anonymous else owner_name,
             'is_owner': is_owner, 'is_opponent': is_opponent, 'can_join': can_join, 'settings_locked': bool(settings),
             'settings': settings, 'settings_setter': setter_profile, 'owner_ready': bool(invite['owner_ready']),
             'opponent_ready': bool(invite['opponent_ready']), 'opponent_joined': bool(invite.get('opponent_token')),
@@ -2861,8 +2865,12 @@ def _challenge_response(invite_id, action, settings=None, socket_token=None, soc
             fast = None
             if action == 'settings':
                 fast = conn.execute(
+                    "UPDATE telegram_invites SET owner_token=?,settings_json=?,settings_setter=?,opponent_token=NULL,owner_ready=0,opponent_ready=0 WHERE invite_id=? AND inline_sender_token IS NOT NULL AND settings_json IS NULL AND status='waiting' AND created>=? RETURNING *",
+                    (token,json.dumps(settings),token,invite_id,time.time()-86400)).fetchone()
+            if action == 'settings' and fast is None:
+                fast = conn.execute(
                     "UPDATE telegram_invites SET settings_json=?,settings_setter=? WHERE invite_id=? "
-                    "AND (owner_token=? OR opponent_token=?) AND settings_json IS NULL AND status='waiting' AND created>=? "
+                    "AND inline_sender_token IS NULL AND (owner_token=? OR opponent_token=?) AND settings_json IS NULL AND status='waiting' AND created>=? "
                     "RETURNING *, (SELECT username FROM players WHERE token=?) AS setter_username",
                     (json.dumps(settings), token, invite_id, token, token, time.time()-86400, token)).fetchone()
             elif action == 'ready':
@@ -2893,7 +2901,7 @@ def _challenge_response(invite_id, action, settings=None, socket_token=None, soc
                 if action == 'settings':
                     row = conn.execute("UPDATE telegram_invites SET settings_json=?,settings_setter=? WHERE invite_id=? "
                                        "AND settings_json IS NULL AND status='waiting' AND created>=? "
-                                       "AND (owner_token=? OR opponent_token=? OR opponent_token IS NULL) RETURNING *",
+                                       "AND inline_sender_token IS NULL AND (owner_token=? OR opponent_token=? OR opponent_token IS NULL) RETURNING *",
                                        (json.dumps(settings), token, invite_id, time.time()-86400, token, token)).fetchone()
                     if row is None:
                         invite = invite_row(invite_id, conn)
@@ -3131,7 +3139,7 @@ def join_private_invite(data):
     emit('chat_history', list(game.get('chat', [])))
 
 
-def create_telegram_invite_for_user(telegram_user_id, username='', first_name='', last_name=''):
+def create_telegram_invite_for_user(telegram_user_id, username='', first_name='', last_name='', anonymous_inline=False):
     if not rate_allowed(('invite-create', 'tg:' + str(telegram_user_id)), 20):
         raise ValueError('invitation_rate_limit')
     invite_id = secrets.token_urlsafe(12)
@@ -3149,6 +3157,8 @@ def create_telegram_invite_for_user(telegram_user_id, username='', first_name=''
             token, _ = _upsert_telegram_player(conn, telegram_user_id, first_name, '', last_name, username)
             conn.execute('INSERT INTO telegram_invites(invite_id,owner_token,created) VALUES(?,?,?)',
                          (invite_id, token, time.time()))
+        if anonymous_inline:
+            conn.execute('UPDATE telegram_invites SET inline_sender_token=? WHERE invite_id=?', (token,invite_id))
     with PLAYER_CACHE_LOCK:
         PLAYER_CACHE.pop(token, None)
     return invite_id

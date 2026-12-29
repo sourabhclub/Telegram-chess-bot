@@ -248,7 +248,7 @@ async def inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         user = query.from_user
         invite_id = await asyncio.to_thread(
             create_telegram_invite_for_user, user.id, user.username or "",
-            user.first_name or "", user.last_name or "")
+            user.first_name or "", user.last_name or "", anonymous_inline=True)
         result = InlineQueryResultArticle(
             id="S" + invite_id,
             title="♟ Chess Challenge",
@@ -256,7 +256,7 @@ async def inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             thumbnail_url=card_image("inline"),
             input_message_content=InputTextMessageContent(
                 "<b>♛ Open Challenge</b>\n\n"
-                + bold_name(user.full_name) + "\n\n<i>◷ Awaiting match settings</i>",
+                + "<i>◷ Awaiting match settings</i>",
                 parse_mode="HTML",
                 link_preview_options=LinkPreviewOptions(is_disabled=True)),
             reply_markup=inline_invite_keyboard(invite_id),
@@ -277,7 +277,7 @@ def remember_card(invite_id, inline_id, owner_id, prefix):
         cursor = conn.execute(
             """INSERT INTO arena_v77_inline(invite_id,inline_id,animated,stage,updated)
                SELECT invite_id, ?, ?, ?, ? FROM telegram_invites
-               WHERE invite_id=? AND owner_token=?
+               WHERE invite_id=? AND COALESCE(inline_sender_token,owner_token)=?
                  AND (status<>'waiting' OR created>=?)
                ON CONFLICT(invite_id) DO NOTHING""",
             (inline_id, int(prefix == "P"), "waiting" if prefix == "C" else "new",
@@ -370,7 +370,7 @@ def premium_control(row):
 def waiting_caption(row):
     configured = card_target(row) == "configured"
     return ("<b>♛ " + ("Challenge Ready" if configured else "Open Challenge") + "</b>\n\n"
-            + bold_name(row.get("owner_name")) + rating_label(row.get("owner_rating"))
+            + (bold_name(row.get("owner_name")) + rating_label(row.get("owner_rating")) if configured else "")
             + ("\n<i>Settings by</i> " + bold_name(row.get("opponent_name")) + rating_label(row.get("opponent_rating"))
                if configured and row.get("settings_setter") and row.get("settings_setter") == row.get("opponent_token") and row.get("opponent_name") else "")
             + "\n\n" + (premium_control(row) + "\n\n<i>Waiting for opponent…</i>" if configured else "<i>◷ Awaiting match settings</i>"))
