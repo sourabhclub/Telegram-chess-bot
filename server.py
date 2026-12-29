@@ -3395,7 +3395,7 @@ def v84_tournament(data):
         for row in rows:
             e=json.loads(row['state_json'])
             if not e['private'] or owner or any(p['id']==token for p in e['players']):
-                items.append({k:e[k] for k in ('id','title','format','control','status','private','round','rounds')}|{'count':len(e['players']),'max_players':e['max_players']})
+                items.append({k:e[k] for k in ('id','title','format','control','status','private','round','rounds')}|{'count':len(e['players']),'max_players':e['max_players'],'joined':any(p['id']==token for p in e['players']),'owner':owner})
         return {'ok':True,'items':items,'owner':owner}
     if action=='detail':
         with db_connect() as conn:e=at84.load(conn,eid)
