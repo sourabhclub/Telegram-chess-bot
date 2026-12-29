@@ -153,6 +153,10 @@ def add_http_cors_headers(response):
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['Referrer-Policy'] = 'no-referrer'
     response.headers['Cache-Control'] = 'no-store'
+    response.headers['X-Frame-Options'] = 'DENY'
+    response.headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=()'
+    if request.is_secure:
+        response.headers['Strict-Transport-Security'] = 'max-age=31536000'
     return response
 
 
@@ -212,6 +216,7 @@ GAMES = {}         # game_id -> in-memory active/finished game
 SESSIONS = {}      # token -> current Socket.IO SID
 SID_TOKENS = {}    # SID -> token
 SID_EXPIRES = {}   # signed Telegram session expiry; guest credentials are separate
+SID_V10_REVISION = set()  # registered modern clients must include position revision
 V71_OWNER_ID = os.environ.get('CHESS_OWNER_TELEGRAM_ID', '').strip()
 V77_FEATURED = None
 V71_VIEWERS = {}  # connected sid -> watched game id
@@ -272,7 +277,7 @@ def v76_auth_consume(session_token):
 EVENT_LIMITS = {'register_player': 12, 'game_chat': 24, 'set_profile': 8,
                 'create_lobby_game': 8, 'join_lobby_game': 20, 'get_history': 30,
                 'get_public_games': 30, 'get_history_game': 30, 'get_lobby_games': 60,
-                'join_private_invite': 40, 'start_private_invite': 20, 'challenge_action': 20, 'v75_takeback_request': 6, 'v75_takeback_response': 12}
+                'join_private_invite': 40, 'start_private_invite': 20, 'challenge_action': 20, 'v10_leaderboard': 12, 'v75_takeback_request': 6, 'v75_takeback_response': 12}
 
 
 def socket_payload_valid(args):
@@ -310,7 +315,7 @@ def secure_event(event):
                 abuse_notice('socket_ingress')
                 return {'ok': False, 'message': 'Too many requests. Try again shortly.'}
             if event != 'register_player':
-                if not token or SID_EXPIRES.get(sid, float('inf')) <= time.time():
+                if not token or SESSIONS.get(token) != sid or SID_EXPIRES.get(sid, float('inf')) <= time.time():
                     emit('error_message', {'message': 'Session expired or unavailable. Reopen Chess Arena.'})
                     if token:
                         emit('session_invalid', {'message': 'Session expired. Reopen Chess Arena.'})
@@ -332,7 +337,7 @@ def secure_event(event):
                     emit('action_error', {'action': event, 'message': 'Too many requests. Try again shortly.'})
                 return {'ok': False, 'message': 'Too many requests. Try again shortly.'}
             # Isolate expensive reads and registration from gameplay events.
-            if event.startswith(('v77_','v84_')) or event in ('register_player', 'get_history', 'get_history_game',
+            if event.startswith(('v77_','v84_','v10_')) or event in ('register_player', 'get_history', 'get_history_game',
                          'get_public_games', 'get_current_games', 'get_profile',
                          'watch_game', 'join_private_invite', 'start_private_invite', 'v6_profile_stats', 'v6_social_get', 'v6_social_action', 'v6_friend_challenge', 'v6_share_game', 'v7_invite_create', 'v71_profile', 'v71_owner_dashboard', 'v76_fairplay', 'v71_analysis_used', 'v71_card_link'):
                 if not SOCKET_READ_SLOTS.acquire(blocking=False):
@@ -1524,12 +1529,15 @@ def register_player(data):
                 return
             SID_TOKENS.pop(old_sid, None)
             SID_EXPIRES.pop(old_sid, None)
+            SID_V10_REVISION.discard(old_sid)
             # Explicit replacement differs from a transient network failure.
             socketio.emit('session_replaced', {}, to=old_sid)
             socketio.server.disconnect(old_sid, namespace='/')
         SESSIONS[token] = sid
         SID_TOKENS[sid] = token
         SID_EXPIRES[sid] = expires
+        if type(data.get('protocol')) is int and data['protocol'] == 10:
+            SID_V10_REVISION.add(sid)
         player_profile['founder'] = v71_is_owner(token)
         emit('session_ready', {'profile': player_profile, 'challenge_action_v1': True, 'challenge_push_v72': True, 'v71': True, 'v75': True})
         requested_game_id = (data or {}).get('resume_game_id', '')
@@ -1618,6 +1626,12 @@ def join_game(data):
         emit('chat_history', list(game['chat']))
 
 
+def v10_revision_valid(data, current, required=False):
+    if 'revision' not in data:
+        return not required
+    return type(data['revision']) is int and data['revision'] == current
+
+
 @secure_event('make_move')
 def make_move(data):
     data = data or {}
@@ -1650,7 +1664,7 @@ def make_move(data):
         if move not in board.legal_moves:
             emit('error_message', {'message': 'Illegal move.'})
             return
-        if type(data.get('revision')) is int and data['revision'] != game.get('revision', len(board.move_stack)):
+        if not v10_revision_valid(data, game.get('revision', len(board.move_stack)), sid in SID_V10_REVISION):
             emit('error_message', {'message': 'Position changed. Reconnect to the current position.'})
             return
         if not game.get('rated', True):
@@ -2277,6 +2291,7 @@ def disconnect(reason=None):
     with STATE_LOCK:
         token = SID_TOKENS.pop(sid, None)
         SID_EXPIRES.pop(sid, None)
+        SID_V10_REVISION.discard(sid)
         if token and SESSIONS.get(token) == sid:
             SESSIONS.pop(token, None)
             WAITING.pop(token, None)
@@ -2876,17 +2891,25 @@ def _challenge_response(invite_id, action, settings=None, socket_token=None, soc
                 fast = conn.execute(
                     "UPDATE telegram_invites SET settings_json=?,settings_setter=? WHERE invite_id=? "
                     "AND inline_sender_token IS NULL AND (owner_token=? OR opponent_token=?) AND settings_json IS NULL AND status='waiting' AND created>=? "
-                    "RETURNING *, (SELECT username FROM players WHERE token=?) AS setter_username",
+                    "RETURNING *, (SELECT username FROM players WHERE token=?) AS setter_username, "
+                    "(SELECT username FROM players WHERE token=telegram_invites.owner_token) AS owner_username, "
+                    "(SELECT rating FROM players WHERE token=telegram_invites.owner_token) AS owner_rating",
                     (json.dumps(settings), token, invite_id, token, token, time.time()-86400, token)).fetchone()
             elif action == 'ready':
+                # Claim an open opponent seat and confirm it atomically; existing
+                # owners and opponents retain their established seat. No optimistic
+                # readiness or parallel writes from the browser.
                 fast = conn.execute(
                     "UPDATE telegram_invites SET "
+                    "opponent_token=CASE WHEN opponent_token IS NULL AND owner_token<>? THEN ? ELSE opponent_token END, "
                     "owner_ready=CASE WHEN owner_token=? THEN 1 ELSE owner_ready END, "
-                    "opponent_ready=CASE WHEN opponent_token=? THEN 1 ELSE opponent_ready END "
+                    "opponent_ready=CASE WHEN opponent_token=? OR (opponent_token IS NULL AND owner_token<>?) THEN 1 ELSE opponent_ready END "
                     "WHERE invite_id=? AND status='waiting' AND settings_json IS NOT NULL AND created>=? "
-                    "AND ((owner_token=? AND owner_ready=0) OR (opponent_token=? AND opponent_ready=0)) "
-                    "RETURNING *, (SELECT username FROM players WHERE token=telegram_invites.settings_setter) AS setter_username",
-                    (token, token, invite_id, time.time()-86400, token, token)).fetchone()
+                    "AND ((owner_token=? AND owner_ready=0) OR (opponent_token=? AND opponent_ready=0) OR (opponent_token IS NULL AND owner_token<>?)) "
+                    "RETURNING *, (SELECT username FROM players WHERE token=telegram_invites.settings_setter) AS setter_username, "
+                    "(SELECT username FROM players WHERE token=telegram_invites.owner_token) AS owner_username, "
+                    "(SELECT rating FROM players WHERE token=telegram_invites.owner_token) AS owner_rating",
+                    (token,token,token,token,token,invite_id,time.time()-86400,token,token,token)).fetchone()
             if fast is not None:
                 if v7_invite_expired(dict(fast)):
                     return jsonify({'error': 'invitation_not_found_or_expired'}), 404
@@ -3380,6 +3403,35 @@ def v84_notify_tournament(e):
         if sid:socketio.emit('v84_tournament_notice',{'id':e['id'],'title':e['title'],'message':msg},to=sid)
 
 # Tournament operations are authenticated; only Founder can publish/start/cancel.
+@secure_event('v10_leaderboard')
+def v10_leaderboard(data):
+    category = data.get('category', 'Overall')
+    if category not in ('Overall', 'Bullet', 'Blitz', 'Rapid', 'Classical'):
+        return {'ok': False, 'message': 'Invalid rating category.'}
+    token = SID_TOKENS.get(request.sid)
+    # Category games are server-confirmed rated games, aggregated without guest identifiers.
+    # Overall uses the rating-bearing category counts, rather than all casual games.
+    if category == 'Overall':
+        base = """SELECT p.token AS token, p.username AS name, p.rating AS rating, SUM(c.games) AS games
+                  FROM players p JOIN arena_category_ratings c ON c.player_token=p.token
+                  GROUP BY p.token,p.username,p.rating HAVING SUM(c.games)>=5"""
+        params = ()
+    else:
+        base = """SELECT p.token AS token,p.username AS name,c.rating AS rating,c.games AS games
+                  FROM arena_category_ratings c JOIN players p ON p.token=c.player_token
+                  WHERE c.category=? AND c.games>=5"""
+        params = (category,)
+    # Window rank is computed before limiting, so the player's own rank is accurate.
+    ranked = "WITH eligible AS (" + base + "), ranked AS (SELECT *, ROW_NUMBER() OVER (ORDER BY rating DESC,games DESC,token ASC) AS rank_no FROM eligible) "
+    with db_connect() as conn:
+        rows = conn.execute(ranked + "SELECT * FROM ranked ORDER BY rank_no LIMIT 50", params).fetchall()
+        mine = conn.execute(ranked + "SELECT * FROM ranked WHERE token=?", params + (token,)).fetchone()
+    def public(r):
+        return {'rank': int(r['rank_no']), 'name': str(r['name'])[:64], 'rating': int(r['rating']),
+                'games': int(r['games']), 'me': r['token'] == token}
+    return {'ok': True, 'rows': [public(r) for r in rows], 'mine': public(mine) if mine else None}
+
+
 @secure_event('v84_tournament')
 def v84_tournament(data):
     token=SID_TOKENS.get(request.sid)

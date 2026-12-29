@@ -79,7 +79,10 @@ WELCOME_BANNER = "https://raw.githubusercontent.com/sourabhclub/Telegram-chess-b
 def welcome_keyboard():
     rows = [
         [InlineKeyboardButton("♟ Open Chess Arena", web_app=WebAppInfo(url=MINI_APP_URL))],
-        [InlineKeyboardButton("Play with Friends", switch_inline_query="")],
+        [InlineKeyboardButton("Challenge a friend", switch_inline_query="")],
+        [InlineKeyboardButton("Chess Academy", web_app=WebAppInfo(url=MINI_APP_URL + ("&" if "?" in MINI_APP_URL else "?") + "view=academy")),
+         InlineKeyboardButton("Leaderboard", web_app=WebAppInfo(url=MINI_APP_URL + ("&" if "?" in MINI_APP_URL else "?") + "view=leaderboard"))],
+        [InlineKeyboardButton("Tournaments", web_app=WebAppInfo(url=MINI_APP_URL + ("&" if "?" in MINI_APP_URL else "?") + "view=tournaments"))],
         [InlineKeyboardButton("New Game", callback_data="arena:new"), InlineKeyboardButton("My Profile", web_app=WebAppInfo(url=MINI_APP_URL + ("&" if "?" in MINI_APP_URL else "?") + "view=profile"))],
         [InlineKeyboardButton("Add to Group", url=f"https://t.me/{BOT_USERNAME}?startgroup=groupgame"), InlineKeyboardButton("How to Play", callback_data="arena:help")],
     ]
