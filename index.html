@@ -1139,6 +1139,52 @@ body.v75-moves-panel #bottom{display:none!important}
  #panel.v903-full-page .v7-training-board{width:min(100%,520px)}
 }
 </style>
+
+<style id="v905DesktopFit">
+@media(min-width:900px){
+ body:not(.v7-zen) .app-header{height:64px!important;min-height:64px!important;flex-basis:64px!important}
+ .app-header .brand{font-size:25px!important}.app-header .online-pill{font-size:16px!important;padding:8px 14px!important}
+ .app-header .icon-btn{min-width:48px!important;min-height:44px!important}
+ #status{font-size:16px!important;line-height:22px!important;min-height:34px!important}
+ #gamePage,#botPage #botGame{--desktop-board-size:min(94vw,calc(100dvh - 365px),960px)}
+ #gamePage{padding:0 12px 78px!important;max-width:1400px!important}
+ #gamePage #settingsBtn{font-size:18px!important;min-height:48px!important;line-height:24px!important}
+ #gamePage .game-actions button{font-size:18px!important;min-height:48px!important;height:48px!important;max-width:none!important}
+ #gamePage>.player-card{min-height:66px!important;padding:8px 12px!important}
+ #gamePage .player-avatar{width:44px!important;height:44px!important;flex-basis:44px!important}
+ #gamePage .player-identity strong{font-size:19px!important;line-height:23px!important}
+ #gamePage .arena-player-meta,#gamePage .arena-player-meta small,#gamePage .arena-capture-strip{font-size:14px!important;line-height:18px!important}
+ #gamePage .player-clock{font-size:28px!important;min-width:105px!important;padding:7px 10px!important}
+ #gamePage #details{font-size:15px!important;line-height:20px!important}
+ #bottom{gap:8px!important;padding:6px 12px!important}
+ #bottom button{font-size:15px!important;min-height:60px!important;flex:1 1 0!important;max-width:180px}
+ #bottom button span{font-size:26px!important}
+ #botPage #botGame.bot-wrap{width:min(100%,calc(var(--desktop-board-size) + 24px))!important;padding:8px 12px 12px!important}
+ #botPage #botGame #botBoard{width:var(--desktop-board-size)!important;height:var(--desktop-board-size)!important;max-width:100%!important}
+ #botPage #botGame .bot-player{min-height:66px!important}
+ #botPage #botGame .bot-player-name{font-size:19px!important}
+ #botPage #botGame .bot-player small,#botPage #botGame .arena-capture-strip{font-size:14px!important}
+ #botPage #botGame .bot-clock{font-size:28px!important}
+ #botPage #botGame .bot-actions button,#botPage #botGame .bot-analysis-action{font-size:16px!important;min-height:48px!important}
+ #botPage #botGame .bot-status{font-size:16px!important}
+ #botPage .bot-top h2{font-size:23px!important}
+}
+@media(min-width:900px) and (orientation:portrait){
+ #gamePage,#botPage #botGame{--desktop-board-size:min(94vw,calc(100dvh - 440px))}
+ #gamePage .player-identity strong,#botPage #botGame .bot-player-name{font-size:23px!important;line-height:27px!important}
+ #gamePage .arena-player-meta,#gamePage .arena-player-meta small,#gamePage .arena-capture-strip,#botPage #botGame .bot-player small{font-size:17px!important;line-height:20px!important}
+ #gamePage>.player-card,#botPage #botGame .bot-player{min-height:80px!important}
+ #gamePage #settingsBtn,#gamePage .game-actions button{font-size:23px!important;min-height:58px!important;height:58px!important}
+ #bottom button{font-size:19px!important;min-height:76px!important}
+ #gamePage{padding-bottom:92px!important}
+ #gamePage .player-clock,#botPage #botGame .bot-clock{font-size:34px!important}
+ #gamePage #details{font-size:18px!important}
+ #botPage #botGame .bot-actions button,#botPage #botGame .bot-analysis-action{font-size:20px!important;min-height:58px!important}
+}
+@media(min-width:900px) and (max-height:650px){
+ #gamePage,#botPage #botGame{--desktop-board-size:max(240px,min(90vw,calc(100dvh - 365px)))}
+}
+</style>
 </head>
 <body><section id="v9Home" hidden aria-label="Chess Arena Home"><header><span class="v9brand">♞ CHESS ARENA</span><nav><button onclick="v9Go('play')">Play</button><button onclick="v9Go('bot')">Play with Bot</button><button onclick="v9Go('analysis')">Analyze</button><button onclick="v9Go('training')">Training</button><button onclick="v9Go('puzzles')">Puzzles</button></nav><span id="v9Status" class="v9status">Connecting</span><button onclick="v9Go('menu')" aria-label="Menu">☰</button></header><div class="v9hero"><div><small>THE NEXT GENERATION CHESS EXPERIENCE</small><h1>CHESS HAS NEVER LOOKED <em>LIKE THIS.</em></h1><p>Play. Improve. Compete.</p><div class="v9actions"><button class="v9primary" onclick="v9Go('play')">▶ PLAY ONLINE</button><button onclick="v9Go('bot')">♞ PLAY WITH BOT</button></div></div><img class="v9art" src="arena-v9/hero-clean.webp" alt="Cinematic chess artwork"><div class="v9cards"><button onclick="v9Go('public')">REAL GAMES<br>Watch live</button><button onclick="v9Go('analysis')">IMPROVE<br>Game Analysis</button><button onclick="v9Go('puzzles')">TRAINING &amp; PUZZLES</button><button onclick="v9Go('tour')">COMPETE<br>Tournaments</button></div></div><footer><button onclick="v9Go('play')">♟ Play</button><button onclick="v9Go('analysis')">▥ Analyze</button><button onclick="v9Go('puzzles')">◇ Puzzles</button><button onclick="v9Go('tour')">♛ Events</button><button onclick="v9Go('profile')">♙ Profile</button></footer></section><section id="v9Appearance" hidden><article><h2>Board &amp; Pieces</h2><label>Board<select id="v9BoardSelect" onchange="v9Preview()"><option value="classic">Classic Green</option><option value="walnut">Royal Walnut</option><option value="ivory">Ivory &amp; Gold</option><option value="marble">Marble</option><option value="bw">Premium Black &amp; White</option></select></label><label>Pieces<select id="v9PieceSelect" onchange="v9Preview()"><option value="maestro">Maestro</option><option value="cburnett">Classic</option><option value="merida">Modern Minimal (Merida)</option><option value="staunty">Royal Staunton</option></select></label><div id="v9Preview"></div><button onclick="v9Apply()">Apply</button> <button onclick="v9Reset()">Restore Default</button> <button onclick="$('v9Appearance').hidden=true">Cancel</button></article></section>
 <div id="arenaBootSplash" role="status" style="position:fixed;inset:0;z-index:99999;background:radial-gradient(ellipse at 50% 20%,#213b2d,#101b16 70%);color:#edf1e7;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;font-family:Arial,sans-serif"><strong style="font-size:25px;color:#c9b781">♞ Chess Arena</strong><span id="arenaBootMessage" style="font-size:14px;color:#becbc0">Opening Chess Arena…</span><button id="arenaBootRetry" hidden type="button" onclick="location.reload()">Retry loading</button></div>
