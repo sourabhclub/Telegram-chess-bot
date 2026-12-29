@@ -1211,51 +1211,24 @@ body:not(.v7-zen) #botPage #botGame[style*="display: block"]{display:grid!import
 @media(max-width:400px){#v78CoachPage .v78-coach-verdict{font-size:12px;grid-template-columns:minmax(68px,auto) minmax(0,1fr) auto}}
 </style>
 <style id="v92SafePremium">
-/* Paint-only live board changes: no per-square gradients, filters, shadows or motion overrides. */
-:root[data-theme="arena"]{--arena-play-bg:#09241d;--arena-play-text:#f5eedc;--arena-play-muted:#b3c7b9;--arena-play-green:#d9bf79;--arena-play-border:#496b56}
-:root[data-theme="arena"] body:has(#v9Home[hidden]){background:#09241d!important;color:#f5eedc!important}
-:root[data-theme="arena"] .app-header{background:#08231b!important;border-bottom:1px solid #a88b4e;color:#ead095!important}
-.app-header .brand{font-family:Georgia,serif;font-weight:700;color:#ead095!important}.app-header .brand-mark{color:#e2c477!important}
-:root[data-theme="arena"] .app-header .online-pill{background:#102d22;border-color:#66834c;color:#c9e5a5}
+/* Board appearance and existing navigation fixes only. */
 :root[data-theme="arena"] :is(#board,#botBoard,#analysisBoard,#replayBoard,#v78CoachBoard,#v6PuzzleBoard,#v804WaitingBoard,.v7-training-board){border-color:#c6a45c!important;outline:2px solid #c6a45c;outline-offset:-1px}
 :root[data-v9board="classic"] .square.light{--arena-square-base:#eee8c9}
 :root[data-v9board="classic"] .square.dark{--arena-square-base:#42623a}
 :root[data-v9board="classic"] :is(#board,#botBoard,#analysisBoard,#replayBoard,#v78CoachBoard,#v6PuzzleBoard,#v804WaitingBoard,.v7-training-board) .square.light:not(.last):not(.selected):not(.check){background-color:#eee8c9}
 :root[data-v9board="classic"] :is(#board,#botBoard,#analysisBoard,#replayBoard,#v78CoachBoard,#v6PuzzleBoard,#v804WaitingBoard,.v7-training-board) .square.dark:not(.last):not(.selected):not(.check){background-color:#42623a}
 :root[data-theme="arena"] #gamePage>.board-wrap{background:#b99a52;border-color:#e6cc85}
-:root[data-theme="arena"] #gamePage>.player-card,:root[data-theme="arena"] #botPage #botGame>.bot-player{background:#103127!important;border:1px solid #557761!important;color:#f5eedc!important}
-:root[data-theme="arena"] #gamePage .player-clock,:root[data-theme="arena"] #botGame .bot-clock{border:1px solid #c6a45c;color:#f5eedc;background:#09241d}
-:root[data-theme="arena"] #bottom{background:#0b2b21!important;border-color:#557761!important}
-:root[data-theme="arena"] #gamePage #settingsBtn,:root[data-theme="arena"] #gamePage .game-actions button{background:#12382b!important;border:1px solid #557761!important;color:#f5eedc!important}
-:root[data-theme="arena"] #gamePage #findBtn{background:#d9bf79!important;color:#12291e!important}
 #analysisView button,#v78CoachPage button{touch-action:manipulation}
 @media(min-width:1000px) and (orientation:landscape){#gamePage.active-page>.board-wrap{align-self:start!important}#gamePage.active-page>#myPlayerCard{align-self:start!important}}
 </style>
 <style id="v92PremiumVisual">
-/* V9.2 premium visual pass: static paint, no changes to motion or event handlers. */
-:root[data-theme="arena"]{--premium-gold:#e5c47a;--premium-line:#426b50;--premium-panel:#0b2b20;--premium-ink:#f8f1de}
-:root[data-theme="arena"] body:has(#v9Home[hidden]){background:#041b14!important;color:var(--premium-ink)!important}
-:root[data-theme="arena"] .app-header{background:linear-gradient(125deg,#04170f 25%,#123c29 55%,#061d15 75%)!important;border-bottom:1px solid #a88b4e!important}
-:root[data-theme="arena"] .app-header .brand{color:#efd08b!important;font-family:Georgia,serif!important;font-size:clamp(19px,5vw,30px)!important;letter-spacing:-.4px}
-:root[data-theme="arena"] .app-header .brand-mark{color:#efce80!important}
-:root[data-theme="arena"] :is(#gamePage>.player-card,#botGame>.bot-player){background:linear-gradient(115deg,#09271b,#103c28 48%,#061d15)!important;border:1px solid #4e805d!important;border-radius:16px!important;color:#fff7e6!important}
-:root[data-theme="arena"] :is(.player-avatar,.bot-avatar){border:2px solid #d8b96d!important;border-radius:50%!important;background:#102d20!important}
-:root[data-theme="arena"] .player-identity strong{color:#fff7e6!important;font-weight:750!important}
-:root[data-theme="arena"] :is(.player-clock,.bot-clock){background:#061a12!important;border:1px solid #e4c477!important;border-radius:16px!important;color:#fff7e6!important;font-variant-numeric:tabular-nums;font-weight:750!important}
-:root[data-theme="arena"] #myClock{border-color:#8bc55c!important;color:#d9ffb8!important}
+/* Board appearance and existing navigation fixes only. */
 :root[data-theme="arena"] #gamePage>.board-wrap{background:#b08b45!important;border:1px solid #f2d58c!important;box-shadow:0 0 0 2px #624a25,inset 0 0 0 2px #e6c57a!important;border-radius:12px!important}
 :root[data-theme="arena"] :is(#board,#botBoard,#analysisBoard,#replayBoard,#v78CoachBoard,#v6PuzzleBoard,#v804WaitingBoard,.v7-training-board){outline:2px solid #d9b86b!important;outline-offset:-1px;border-color:#d9b86b!important}
 :root[data-v9board="classic"] .square.light{--arena-square-base:#e8dfbd}
 :root[data-v9board="classic"] .square.dark{--arena-square-base:#345326}
 :root[data-v9board="classic"] .square.light:not(.last):not(.selected):not(.check):not(.v7-hint){background-color:#e8dfbd!important;background-image:url(data:image/webp;base64,UklGRowAAABXRUJQVlA4IIAAAADwAwCdASpAAEAAPpFIn0wlpCKioggAsBIJZ20WWs6CfgFAxtJ0APUAAP7wj1Hri5siKGS34MNSUhtbqh6g0wPIVSxkCu4ccxs3BCVk1bHqdmS+/fUJEXLhnM+/r5mQfskO6+z3WIKqhlCiFgIf8ln2bW7bpdett26cRf3/AAAAAA==)!important;background-size:cover}
 :root[data-v9board="classic"] .square.dark:not(.last):not(.selected):not(.check):not(.v7-hint){background-color:#345326!important;background-image:url(data:image/webp;base64,UklGRtgAAABXRUJQVlA4IMwAAACwBgCdASpAAEAAPpFIm0wlpCIiIgmYsBIJaWZ4nuVQACXQ4+Wb8fW2sa+U2kThvOxp11Tt6lEf4/2ceFjuAAD+8KBGCL0P++qqevxu0HxcaPhebV4wOkikfGk/OuWvuP+sOlMMk1tE0pgz3ho2yws5YKN4AmmT0oJSHqpGex3ipCCg2yHviOb5e8fOG+GyZfL3B4L++56mQ4RTU+UZynCrALKb5W0DXkSDCLfq7VaFuZSnlQW5Zpkl2xWItVM6CYwho5rZT+368FD2QAA=)!important;background-size:cover}
-:root[data-theme="arena"] :is(#bottom,#gamePage .game-actions button,#settingsBtn,.v906-history){background:#09291e!important;border-color:#426b50!important;color:#f6eedb!important}
-:root[data-theme="arena"] #gamePage #findBtn{background:#d9bc75!important;color:#10281c!important}
-:root[data-theme="arena"] .v906-history{border-radius:16px!important;border:1px solid #426b50!important}
-:root[data-theme="arena"] .v906-history strong{color:#e5c47a!important}
-:root[data-theme="arena"] .v906-history pre{color:#f6eedb!important}
-:root[data-theme="arena"] :is(#analysisView,#v78CoachPage){background:#061e15!important;color:#f5eedc!important}
-:root[data-theme="arena"] :is(#analysisView,#v78CoachPage) button{border-color:#55765a;color:#f5eedc}
 #analysisView button,#v78CoachPage button{touch-action:manipulation}
 </style>
 </head>
