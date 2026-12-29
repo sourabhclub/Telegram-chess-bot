@@ -2779,7 +2779,7 @@ def v72_publish_invite_state(invite, view, skip_sid=None):
         if (not sid or sid in skipped or SID_TOKENS.get(sid) != token
                 or SID_EXPIRES.get(sid, 0) <= time.time()):
             continue
-        payload = {**view, 'role': 'player', 'is_owner': owner, 'is_opponent': not owner}
+        payload = {**view, 'role': 'player', 'is_owner': owner, 'is_opponent': not owner, 'can_join': False}
         try:
             socketio.emit('private_invite_state', payload, to=sid)
             skipped.append(sid)
@@ -2826,14 +2826,15 @@ def _invite_view(invite, token, conn):
                               (invite['settings_setter'],)).fetchone() if invite.get('settings_setter') else None
         name = setter['username'] if setter else None
     setter_profile = {'username': name} if name is not None else None
-    role = 'player' if is_owner or is_opponent else 'spectator'
+    can_join = invite['status'] == 'waiting' and not invite.get('opponent_token') and not is_owner
+    role = 'player' if is_owner or is_opponent or can_join else 'spectator'
     owner_name = invite.get('owner_username')
     if 'owner_username' not in invite:
         owner = conn.execute('SELECT username FROM players WHERE token=?', (invite['owner_token'],)).fetchone()
         owner_name = owner['username'] if owner else None
     return {'invite_id': invite['invite_id'], 'status': invite['status'], 'role': role,
             'owner_username': owner_name,
-            'is_owner': is_owner, 'is_opponent': is_opponent, 'settings_locked': bool(settings),
+            'is_owner': is_owner, 'is_opponent': is_opponent, 'can_join': can_join, 'settings_locked': bool(settings),
             'settings': settings, 'settings_setter': setter_profile, 'owner_ready': bool(invite['owner_ready']),
             'opponent_ready': bool(invite['opponent_ready']), 'opponent_joined': bool(invite.get('opponent_token')),
             'game_id': invite.get('game_id'), 'expires_at': float(invite['created'])+86400 if invite['status']=='waiting' else None}
@@ -2883,13 +2884,17 @@ def _challenge_response(invite_id, action, settings=None, socket_token=None, soc
                 invite = invite_row(invite_id, conn)
                 if not invite or invite.get('status') == 'cancelled' or v7_invite_expired(invite):
                     return jsonify({'error': 'invitation_not_found_or_expired'}), 404
-                invite, changed = _claim_invite_in_transaction(conn, invite, token)
-                if action != 'read' and token not in (invite['owner_token'], invite.get('opponent_token')):
+                # Opening or configuring a challenge must not reserve its seat.
+                if action == 'ready' and invite.get('settings_json'):
+                    invite, changed = _claim_invite_in_transaction(conn, invite, token)
+                eligible = token in (invite['owner_token'], invite.get('opponent_token')) or (not invite.get('opponent_token') and invite['status'] == 'waiting' and (action == 'settings' or (action == 'ready' and not invite.get('settings_json'))))
+                if action != 'read' and not eligible:
                     return jsonify({'error': 'spectators_cannot_change_settings' if action == 'settings' else 'spectators_cannot_ready'}), 403
                 if action == 'settings':
                     row = conn.execute("UPDATE telegram_invites SET settings_json=?,settings_setter=? WHERE invite_id=? "
-                                       "AND settings_json IS NULL AND status='waiting' AND created>=? RETURNING *",
-                                       (json.dumps(settings), token, invite_id, time.time()-86400)).fetchone()
+                                       "AND settings_json IS NULL AND status='waiting' AND created>=? "
+                                       "AND (owner_token=? OR opponent_token=? OR opponent_token IS NULL) RETURNING *",
+                                       (json.dumps(settings), token, invite_id, time.time()-86400, token, token)).fetchone()
                     if row is None:
                         invite = invite_row(invite_id, conn)
                         # Return the authoritative state even if another player won the race.
@@ -3082,9 +3087,8 @@ def join_private_invite(data):
             if not invite or invite.get('status') == 'cancelled' or v7_invite_expired(invite):
                 emit('action_error', {'action': 'join_private_invite', 'invite_id': invite_id, 'message': 'Invitation unavailable.'})
                 return
-            invite, changed = _claim_invite_in_transaction(conn, invite, token)
             view = _invite_view(invite, token, conn)
-        if changed or (view['status'] == 'waiting' and view['owner_ready'] and view['opponent_ready']):
+        if (view['status'] == 'waiting' and view['owner_ready'] and view['opponent_ready']):
             v72_publish_invite_state(invite, view, skip_sid=request.sid)
     except Exception:
         emit('action_error', {'action': 'join_private_invite', 'invite_id': invite_id, 'message': 'Challenge temporarily unavailable. Retry connection.'})
