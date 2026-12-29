@@ -875,7 +875,7 @@ def restore_active_games():
                 WHERE NOT EXISTS (SELECT 1 FROM history h WHERE h.game_id=a.game_id)
                 AND NOT EXISTS (SELECT 1 FROM telegram_invites i WHERE i.game_id=a.game_id AND i.status IN ('cancelled','finished'))''').fetchall()
             chats = {}
-            for chat in conn.execute('SELECT c.game_id,c.username,c.message,c.color,c.time,c.avatar FROM private_game_chat c JOIN active_games g ON g.game_id=c.game_id ORDER BY c.id').fetchall():
+            for chat in conn.execute('SELECT game_id,username,message,color,time,avatar FROM (SELECT c.game_id,c.username,c.message,c.color,c.time,c.avatar,c.id,ROW_NUMBER() OVER (PARTITION BY c.game_id ORDER BY c.id DESC) AS rn FROM private_game_chat c JOIN active_games g ON g.game_id=c.game_id) ranked WHERE rn<=200 ORDER BY id').fetchall():
                 item = dict(chat)
                 chats.setdefault(item.pop('game_id'), []).append(item)
         for row in rows:
@@ -930,7 +930,7 @@ def restore_private_games():
                     WHERE NOT EXISTS (SELECT 1 FROM telegram_invites i
                         WHERE i.invite_id=p.invite_id AND i.status='cancelled')''').fetchall()
             chats = {}
-            for chat in conn.execute('SELECT c.game_id,c.username,c.message,c.color,c.time,c.avatar FROM private_game_chat c JOIN private_game_state g ON g.game_id=c.game_id ORDER BY c.id').fetchall():
+            for chat in conn.execute('SELECT game_id,username,message,color,time,avatar FROM (SELECT c.game_id,c.username,c.message,c.color,c.time,c.avatar,c.id,ROW_NUMBER() OVER (PARTITION BY c.game_id ORDER BY c.id DESC) AS rn FROM private_game_chat c JOIN private_game_state g ON g.game_id=c.game_id) ranked WHERE rn<=200 ORDER BY id').fetchall():
                 item = dict(chat)
                 chats.setdefault(item.pop('game_id'), []).append(item)
         for row in rows:
