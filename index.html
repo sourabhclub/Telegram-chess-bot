@@ -1094,7 +1094,15 @@ body.v75-moves-panel #bottom{display:none!important}
 /* Desktop board uses available viewport, including Android Chrome desktop mode in portrait.
    No square sizing, pointer, move, animation, clock or engine logic changes. */
 @media(min-width:900px){
- #gamePage{--desktop-board-size:clamp(360px,min(72vw,calc(100dvh - 245px)),820px);max-width:1320px}
+ #gamePage,#botPage #botGame{--desktop-board-size:clamp(360px,min(72vw,calc(100dvh - 245px)),820px)}
+ #gamePage{max-width:1320px}
+ /* Bot gameplay follows the exact same desktop square as the online board.
+    The setup and analysis views keep their existing independent layouts. */
+ #botPage #botGame.bot-wrap{width:min(100%,calc(var(--desktop-board-size) + 48px));max-width:none;padding:12px 24px 22px;box-sizing:border-box}
+ #botPage #botGame #botBoard{width:var(--desktop-board-size);height:var(--desktop-board-size);max-width:100%;aspect-ratio:1;margin:6px auto;box-sizing:border-box}
+ #botPage #botGame .bot-player,#botPage #botGame .bot-status,#botPage #botGame .bot-actions,#botPage #botGame .bot-analysis-action{width:100%;max-width:var(--desktop-board-size);margin-inline:auto}
+ #botPage #botGame .bot-player{min-height:54px;margin-block:5px;padding:7px 12px}
+ #botPage #botGame .bot-clock{font-size:24px}
  #gamePage .board-wrap{
   width:var(--desktop-board-size)!important;height:var(--desktop-board-size)!important;
   min-width:0!important;min-height:0!important;max-width:100%!important;
@@ -1106,7 +1114,7 @@ body.v75-moves-panel #bottom{display:none!important}
  #gamePage #settingsBtn{width:min(100%,var(--desktop-board-size))}
 }
 @media(min-width:900px) and (orientation:portrait){
- #gamePage{--desktop-board-size:clamp(420px,min(84vw,calc(100dvh - 245px)),880px)}
+ #gamePage,#botPage #botGame{--desktop-board-size:clamp(420px,min(84vw,calc(100dvh - 245px)),880px)}
  #gamePage>.player-card{min-height:66px}
  #gamePage .game-actions button{min-height:48px}
 }
