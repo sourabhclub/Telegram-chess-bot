@@ -1261,6 +1261,12 @@ body.v75-moves-panel #bottom{display:none!important}
 'use strict';
 const SERVER_URL='https://telegram-chess-bot-7qtq.onrender.com';
 const $=id=>document.getElementById(id);
+// Initialize appearance before constructing or rendering any board.
+const v9Pal={classic:['#eeeed2','#769656'],walnut:['#e5c6a1','#795039'],ivory:['#fff5d8','#b39555'],marble:['#ecebea','#888d94'],bw:['#f5f3ed','#242424']};
+const v9Sets=['maestro','cburnett','merida','staunty'];let v9Piece='maestro';
+function v9Prefs(b,p){if(!Object.prototype.hasOwnProperty.call(v9Pal,b))b='classic';if(!v9Sets.includes(p))p='maestro';document.documentElement.dataset.v9board=b;document.documentElement.style.setProperty('--v9light',v9Pal[b][0]);document.documentElement.style.setProperty('--v9dark',v9Pal[b][1]);v9Piece=p;}
+try{const a=JSON.parse(localStorage.getItem('arenaV9Appearance')||'[]');v9Prefs(a[0],a[1])}catch(_){v9Prefs('classic','maestro')}
+
 const statusBox=$('status'),boardBox=$('board'),findBtn=$('findBtn');
 let socket=null,connected=false,registered=false,gameId=null,myColor=null,game=new Chess();
 let selected=null,legalMoves=[],flipped=false,pendingPromotion=null,gameEnded=false,searching=false,pendingMoveFen=null;
@@ -3560,9 +3566,6 @@ function v78BotPresetReset(){v78BotPresetFen=null;if($('v78BotPreset'))$('v78Bot
 
 
 
-const v9Pal={classic:['#eeeed2','#769656'],walnut:['#e5c6a1','#795039'],ivory:['#fff5d8','#b39555'],marble:['#ecebea','#888d94'],bw:['#f5f3ed','#242424']};
-const v9Sets=['maestro','cburnett','merida','staunty'];let v9Piece='maestro';
-function v9Prefs(b,p){if(!Object.hasOwn(v9Pal,b))b='classic';if(!v9Sets.includes(p))p='maestro';document.documentElement.dataset.v9board=b;document.documentElement.style.setProperty('--v9light',v9Pal[b][0]);document.documentElement.style.setProperty('--v9dark',v9Pal[b][1]);v9Piece=p;}
 function v9Src(key,set=v9Piece){return 'https://lichess1.org/assets/piece/'+set+'/'+key+'.svg'}
 function v9Preview(){const b=$('v9BoardSelect').value,p=$('v9PieceSelect').value,root=$('v9Preview');root.replaceChildren();const ranks=['rnbqkbnr','pppppppp','........','........','........','........','PPPPPPPP','RNBQKBNR'];for(let i=0;i<64;i++){const x=document.createElement('span'),ch=ranks[i>>3][i%8];x.style.background=v9Pal[b][((i>>3)+(i%8))%2];if(ch!=='.'){const img=document.createElement('img'),key=(ch===ch.toUpperCase()?'w':'b')+ch.toUpperCase();img.style.width='94%';img.alt=key;img.src=v9Src(key,p);img.onerror=()=>{img.onerror=null;img.src=v9Src(key,'maestro')};x.append(img)}root.append(x)}}
 function v9AppearanceOpen(){closeDrawer();$('v9BoardSelect').value=document.documentElement.dataset.v9board||'classic';$('v9PieceSelect').value=v9Piece;$('v9Appearance').hidden=false;v9Preview()}
@@ -3571,7 +3574,7 @@ function v9Reset(){$('v9BoardSelect').value='classic';$('v9PieceSelect').value='
 function v9Go(a){$('v9Home').hidden=true;const f={bot:openBotSetup,analysis:openGameAnalysis,training:v7TrainingHub,puzzles:()=>v7TrainingList('puzzles'),tour:()=>v84TourOpen(),profile:v6ShowProfile,menu:openDrawer,public:showPublicGames};if(f[a])f[a]()}
 function v9Show(){if(gameId&&!gameEnded||privateInviteId&&!challengeClosed||getResumeGameId()||botGameVisible()&&!botFinished)return;closeDrawer();closePanel();if($('botPage').style.display==='block')closeBotPage();$('v9Home').hidden=false;v9Status()}
 function v9Status(){const e=$('v9Status');if(!e)return;const ready=!!(connected&&registered&&socket?.connected);e.dataset.ready=String(ready);e.textContent=ready?'● Online':connected?'Restoring session':'Connecting'}
-try{const a=JSON.parse(localStorage.getItem('arenaV9Appearance')||'[]');v9Prefs(a[0],a[1])}catch(_){v9Prefs('classic','maestro')}
+
 
 initializeChessArena();
 if(!location.search&&!location.hash&&!privateInviteId&&!getResumeGameId()&&!window.Telegram?.WebApp?.initDataUnsafe?.start_param)v9Show();
