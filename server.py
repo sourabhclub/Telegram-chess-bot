@@ -277,7 +277,7 @@ def v76_auth_consume(session_token):
 EVENT_LIMITS = {'register_player': 12, 'game_chat': 24, 'set_profile': 8,
                 'create_lobby_game': 8, 'join_lobby_game': 20, 'get_history': 30,
                 'get_public_games': 30, 'get_history_game': 30, 'get_lobby_games': 60,
-                'join_private_invite': 40, 'start_private_invite': 20, 'challenge_action': 20, 'v10_leaderboard': 12, 'v75_takeback_request': 6, 'v75_takeback_response': 12}
+                'join_private_invite': 40, 'start_private_invite': 20, 'challenge_action': 20, 'v10_leaderboard': 12, 'v10_lounge': 12, 'v75_takeback_request': 6, 'v75_takeback_response': 12}
 
 
 def socket_payload_valid(args):
@@ -2098,6 +2098,56 @@ def get_public_games():
     emit('public_games_data', {'live': live, 'completed': completed})
 
 
+@secure_event('v10_lounge')
+def v10_lounge(data):
+    """Read-only compact public snapshot. Never joins a game or spectator room."""
+    token = SID_TOKENS.get(request.sid)
+    preview = None
+    challenges = []
+    with STATE_LOCK:
+        # Match the privacy boundary of public_games_list; never expose invite positions.
+        candidates = ((gid, g) for gid, g in GAMES.items()
+                      if not g.get('result') and not g['board'].is_game_over()
+                      and not g.get('private_invite_id') and not g.get('tournament_private'))
+        chosen = None
+        for gid, g in candidates:
+            if chosen is None or gid == V77_FEATURED:
+                chosen = (gid, g)
+            if gid == V77_FEATURED:
+                break
+        if chosen:
+            gid, g = chosen
+            white, black = get_player(g['white_token']), get_player(g['black_token'])
+            wt, bt = clock_values(g)
+            preview = {'live': True, 'game_id': gid, 'fen': g['board'].fen(),
+                       'white': white['username'], 'black': black['username'],
+                       'white_rating': white['rating'], 'black_rating': black['rating'],
+                       'white_avatar': safe_avatar(white.get('avatar', '')), 'black_avatar': safe_avatar(black.get('avatar', '')),
+                       'white_time': wt, 'black_time': bt,
+                       'turn': 'White' if g['board'].turn else 'Black',
+                       'control': g['control'], 'rated': bool(g.get('rated', True))}
+        for rid, item in LOBBY.items():
+            if len(challenges) >= 3:
+                break
+            if not SESSIONS.get(item['owner']):
+                continue
+            p = get_player(item['owner'])
+            challenges.append({'request_id': rid, 'username': p['username'], 'rating': p['rating'],
+                               'avatar': safe_avatar(p.get('avatar', '')), 'control': item['control'],
+                               'rated': item['rated'], 'mine': item['owner'] == token})
+    if preview is None:
+        with db_connect() as conn:
+            row = conn.execute('''SELECT game_id,white_name,black_name,result,pgn,control,
+                                       white_rating,black_rating,rated
+                FROM history h WHERE NOT EXISTS (SELECT 1 FROM telegram_invites i WHERE i.game_id=h.game_id)
+                AND NOT EXISTS (SELECT 1 FROM arena_tournament_games t WHERE t.game_id=h.game_id AND t.private=1)
+                ORDER BY id DESC LIMIT 1''').fetchone()
+        if row:
+            preview = dict(row)
+            preview.update(live=False, white=preview.pop('white_name'), black=preview.pop('black_name'))
+    return {'ok': True, 'preview': preview, 'challenges': challenges}
+
+
 @secure_event('watch_game')
 def watch_game(data):
     game_id = (data or {}).get('game_id')
@@ -3428,12 +3478,12 @@ def v10_leaderboard(data):
     # Category games are server-confirmed rated games, aggregated without guest identifiers.
     # Overall uses the rating-bearing category counts, rather than all casual games.
     if category == 'Overall':
-        base = """SELECT p.token AS token, p.username AS name, p.rating AS rating, SUM(c.games) AS games
+        base = """SELECT p.token AS token, p.username AS name, p.avatar AS avatar, p.rating AS rating, SUM(c.games) AS games
                   FROM players p JOIN arena_category_ratings c ON c.player_token=p.token
-                  GROUP BY p.token,p.username,p.rating HAVING SUM(c.games)>=5"""
+                  GROUP BY p.token,p.username,p.avatar,p.rating HAVING SUM(c.games)>=5"""
         params = ()
     else:
-        base = """SELECT p.token AS token,p.username AS name,c.rating AS rating,c.games AS games
+        base = """SELECT p.token AS token,p.username AS name,p.avatar AS avatar,c.rating AS rating,c.games AS games
                   FROM arena_category_ratings c JOIN players p ON p.token=c.player_token
                   WHERE c.category=? AND c.games>=5"""
         params = (category,)
@@ -3444,7 +3494,7 @@ def v10_leaderboard(data):
         mine = conn.execute(ranked + "SELECT * FROM ranked WHERE token=?", params + (token,)).fetchone()
     def public(r):
         return {'rank': int(r['rank_no']), 'name': str(r['name'])[:64], 'rating': int(r['rating']),
-                'games': int(r['games']), 'me': r['token'] == token}
+                'games': int(r['games']), 'me': r['token'] == token, 'avatar': safe_avatar(r['avatar'])}
     return {'ok': True, 'rows': [public(r) for r in rows], 'mine': public(mine) if mine else None}
 
 
