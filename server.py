@@ -1121,7 +1121,6 @@ def game_payload(game_id, game, token=None):
         'white_founder': v71_is_owner(game['white_token']),
         'black_founder': v71_is_owner(game['black_token']),
         'spectator_count': v71_spectator_count(game_id),
-        'rematch_game_id': game.get('rematch_game_id'),
         'white_avatar': white_player.get('avatar', ''),
         'black_avatar': black_player.get('avatar', ''),
     }
@@ -1461,10 +1460,15 @@ def health():
         HEALTH_LOCK.release()
 
 
+def is_public_live_game(game):
+    return (not game.get('result') and not game['board'].is_game_over()
+            and not game.get('private_invite_id') and not game.get('tournament_private'))
+
+
 def public_games_list():
     items = []
     for game_id, game in GAMES.items():
-        if game.get('result') or game['board'].is_game_over() or game.get('private_invite_id') or game.get('tournament_private'):
+        if not is_public_live_game(game):
             continue
         white = get_player(game['white_token'])
         black = get_player(game['black_token'])
@@ -2039,12 +2043,7 @@ def accept_rematch(data):
             prefs_b['side'] = 'white' if prefs_a['side'] == 'black' else 'black'
         WAITING.pop(a,None);WAITING.pop(b,None)
         REMATCH_REQUESTS.pop(old_game_id, None)
-        new_id = start_game(a,b,prefs_a,prefs_b,sid_requester,sid_opponent,v7_series=next_series)
-        old['rematch_game_id'] = new_id
-        with V71_VIEW_LOCK:
-            viewers = [sid for sid, gid in V71_VIEWERS.items() if gid == old_game_id]
-        for sid in viewers:
-            socketio.emit('spectator_rematch_ready', {'game_id': old_game_id, 'rematch_game_id': new_id}, to=sid)
+        start_game(a,b,prefs_a,prefs_b,sid_requester,sid_opponent,v7_series=next_series)
         if next_series:
             series['next_started'] = True
 
@@ -2092,9 +2091,18 @@ def get_history():
 
 
 @secure_event('get_public_games')
-def get_public_games():
-    with STATE_LOCK:
-        live = public_games_list()
+def get_public_games(data=None):
+    # The new client polls the live list without querying completed history.
+    # Old clients still get the existing combined event.
+    tab = (data or {}).get('tab')
+    if tab not in (None, 'live', 'completed'):
+        return {'ok': False, 'message': 'Invalid public games tab.'}
+    live = []
+    if tab != 'completed':
+        with STATE_LOCK:
+            live = public_games_list()
+    if tab == 'live':
+        return {'ok': True, 'live': live}
     with db_connect() as conn:
         featured=conn.execute('SELECT game_id FROM arena_v77_featured WHERE slot=1').fetchone()
         for item in live:item['featured']=bool(featured and item['game_id']==featured['game_id'])
@@ -2107,7 +2115,10 @@ def get_public_games():
         item = dict(row)
         item.update({'white': item.get('white_name'), 'black': item.get('black_name')})
         completed.append(item)
+    if tab == 'completed':
+        return {'ok': True, 'completed': completed}
     emit('public_games_data', {'live': live, 'completed': completed})
+    return {'ok': True, 'live': live, 'completed': completed}
 
 
 @secure_event('v10_lounge')
@@ -2119,8 +2130,7 @@ def v10_lounge(data):
     with STATE_LOCK:
         # Match the privacy boundary of public_games_list; never expose invite positions.
         candidates = ((gid, g) for gid, g in GAMES.items()
-                      if not g.get('result') and not g['board'].is_game_over()
-                      and not g.get('private_invite_id') and not g.get('tournament_private'))
+                      if is_public_live_game(g))
         chosen = None
         for gid, g in candidates:
             if chosen is None or gid == V77_FEATURED:
