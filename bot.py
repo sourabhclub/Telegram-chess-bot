@@ -224,7 +224,7 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
 # Static art is hosted on the existing free Pages site, not generated on Render.
 INVITE_ASSETS = MINI_APP_URL.split("?", 1)[0].rstrip("/") + "/"
-CARD_POLL_SECONDS = 12
+CARD_POLL_SECONDS = 5
 CARD_BATCH_SIZE = 12
 RESULT_CODES = {"1-0", "0-1", "1/2-1/2"}
 _CARD_WORKER_LOCK = threading.Lock()
@@ -305,7 +305,7 @@ async def chosen_inline_game_card(update: Update, context: ContextTypes.DEFAULT_
         logger.info("Smart card registration: %s", "inserted" if inserted else "existing or ineligible")
         # Webhook request loops may end immediately after this handler. Wake
         # an independent worker, never schedule recurring work on those loops.
-        worker = ensure_card_worker()
+        worker = await asyncio.to_thread(ensure_card_worker)
         if worker:
             worker[1].set()
     except Exception as exc:

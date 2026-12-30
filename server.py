@@ -3180,6 +3180,12 @@ def join_private_invite(data):
         emit('action_error', {'action': 'join_private_invite', 'invite_id': invite_id, 'message': 'Challenge temporarily unavailable. Retry connection.'})
         return
     game_id = invite.get('game_id')
+    # Recover a committed pair of Ready confirmations on authenticated rejoin.
+    # Existing start routine checks both sessions and atomically claims the game.
+    if not game_id and view['status'] == 'waiting' and (view['is_owner'] or view['is_opponent']) and view['owner_ready'] and view['opponent_ready']:
+        recovered = v75_start_ready_invite(invite_id, automatic=True)
+        if recovered:
+            game_id = recovered
     if not game_id:
         join_room('invite:' + invite_id)
         emit('private_invite_state', view)
