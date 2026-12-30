@@ -1160,6 +1160,7 @@ def broadcast_state(game_id, game):
     terminal = bool(game.get('result') or game['board'].is_game_over())
     snapshot = None if terminal else active_game_snapshot(game)
     socketio.emit('game_state', payload, to=game_id)
+    arena23_gallery_push(game_id, game, payload)
     if terminal:
         delete_active_game(game_id)
         private_game_save(game_id, game)
@@ -1208,6 +1209,7 @@ def finish_game_fast(game_id, game, result):
             payload['result'] = result
             socketio.emit('game_finished', payload, to=player_sid)
 
+    arena23_gallery_push(game_id, game, game_payload(game_id, game))
     # Only spectators receive the room terminal state; players already received their personal result.
     viewers = [sid for sid, gid in list(V71_VIEWERS.items()) if gid == game_id]
     if viewers:
@@ -1494,6 +1496,7 @@ def public_games_list():
             'fen': board.fen(), 'white_time': wt, 'black_time': bt, 'last_san': last_san,
             'game_id': game_id, 'white': white['username'], 'black': black['username'],
             'white_rating': white['rating'], 'black_rating': black['rating'],
+            'white_avatar': white.get('avatar', ''), 'black_avatar': black.get('avatar', ''),
             'control': game['control'], 'rated': bool(game.get('rated', True)),
             'turn': 'White' if game['board'].turn else 'Black',
             'moves': len(game['board'].move_stack),
@@ -2109,6 +2112,38 @@ def get_history():
     emit('history_data',result)
 
 
+def arena23_gallery_push(game_id, game, payload):
+    room = 'gallery23:' + game_id
+    if not socketio.server.manager.rooms.get('/', {}).get(room):
+        return
+    board = game['board']
+    san = ''
+    if board.move_stack:
+        previous = board.copy(stack=1)
+        san = previous.san(previous.pop())
+    socketio.emit('arena23_position', {**{k: payload.get(k) for k in
+        ('game_id','fen','white_time','black_time','turn','game_over','revision')},
+        'last_san': san}, to=room)
+
+
+@secure_event('arena23_subscribe')
+def arena23_subscribe(data):
+    raw = data.get('ids', '')
+    if not isinstance(raw, str):
+        return {'ok': False}
+    ids = set(raw.split(',')) - {''}
+    if len(ids) > 12:
+        return {'ok': False}
+    with STATE_LOCK:
+        desired = {'gallery23:' + gid for gid in ids if gid in GAMES and is_public_live_game(GAMES[gid])}
+        existing = {r for r in socketio.server.rooms(request.sid, namespace='/') if r.startswith('gallery23:')}
+        for room in existing - desired:
+            leave_room(room)
+        for room in desired - existing:
+            join_room(room)
+    return {'ok': True}
+
+
 @secure_event('get_public_games')
 def get_public_games(data=None):
     # The new client polls the live list without querying completed history.
@@ -2116,6 +2151,23 @@ def get_public_games(data=None):
     tab = (data or {}).get('tab')
     if tab not in (None, 'live', 'completed'):
         return {'ok': False, 'message': 'Invalid public games tab.'}
+    if tab == 'completed' and (data or {}).get('compact') is True:
+        before = data.get('before')
+        if before is not None and (type(before) is not int or before <= 0):
+            return {'ok': False, 'message': 'Invalid cursor.'}
+        sql = '''SELECT h.id, h.game_id, h.white_name, h.black_name, h.result, h.control, h.created, h.white_rating, h.black_rating, h.rated, COALESCE(wp.avatar,'') AS white_avatar, COALESCE(bp.avatar,'') AS black_avatar FROM history h LEFT JOIN players wp ON wp.token=h.white_token LEFT JOIN players bp ON bp.token=h.black_token'''
+        with db_connect() as conn:
+            rows = conn.execute(sql + (' WHERE h.id < ?' if before is not None else '') +
+                                ' ORDER BY h.id DESC LIMIT 21', (before,) if before is not None else ()).fetchall()
+        items = [dict(r) for r in rows[:20]]
+        return {'ok': True, 'completed': items, 'next_cursor': items[-1]['id'] if len(rows)>20 else None}
+    if tab == 'completed' and (data or {}).get('replay_id') is not None:
+        rid = data['replay_id']
+        if type(rid) is not int or rid <= 0:
+            return {'ok': False, 'message': 'Invalid game.'}
+        with db_connect() as conn:
+            row = conn.execute('''SELECT h.id, h.game_id, h.white_name, h.black_name, h.result, h.control, h.created, h.white_rating, h.black_rating, h.rated, h.pgn, COALESCE(wp.avatar,'') AS white_avatar, COALESCE(bp.avatar,'') AS black_avatar FROM history h LEFT JOIN players wp ON wp.token=h.white_token LEFT JOIN players bp ON bp.token=h.black_token WHERE h.id=?''', (rid,)).fetchone()
+        return {'ok': True, 'game': dict(row)} if row else {'ok': False, 'message': 'Game not found.'}
     live = []
     if tab != 'completed':
         with STATE_LOCK:
@@ -2126,9 +2178,7 @@ def get_public_games(data=None):
         featured=conn.execute('SELECT game_id FROM arena_v77_featured WHERE slot=1').fetchone()
         for item in live:item['featured']=bool(featured and item['game_id']==featured['game_id'])
         live.sort(key=lambda x:not x['featured'])
-        rows = conn.execute('''SELECT id, game_id, white_name, black_name, result, pgn,
-                               control, created, white_rating, black_rating, rated
-                               FROM history h WHERE 1=1 ORDER BY id DESC LIMIT 30''').fetchall()
+        rows = conn.execute('''SELECT h.id, h.game_id, h.white_name, h.black_name, h.result, h.control, h.created, h.white_rating, h.black_rating, h.rated, h.pgn, COALESCE(wp.avatar,'') AS white_avatar, COALESCE(bp.avatar,'') AS black_avatar FROM history h LEFT JOIN players wp ON wp.token=h.white_token LEFT JOIN players bp ON bp.token=h.black_token ORDER BY h.id DESC LIMIT 30''').fetchall()
     completed = []
     for row in rows:
         item = dict(row)
@@ -2178,10 +2228,7 @@ def v10_lounge(data):
                                'rated': item['rated'], 'mine': item['owner'] == token})
     if preview is None:
         with db_connect() as conn:
-            row = conn.execute('''SELECT game_id,white_name,black_name,result,pgn,control,
-                                       white_rating,black_rating,rated
-                FROM history h WHERE 1=1
-                ORDER BY id DESC LIMIT 1''').fetchone()
+            row = conn.execute('''SELECT h.id, h.game_id, h.white_name, h.black_name, h.result, h.control, h.created, h.white_rating, h.black_rating, h.rated, h.pgn, COALESCE(wp.avatar,'') AS white_avatar, COALESCE(bp.avatar,'') AS black_avatar FROM history h LEFT JOIN players wp ON wp.token=h.white_token LEFT JOIN players bp ON bp.token=h.black_token ORDER BY h.id DESC LIMIT 1''').fetchone()
         if row:
             preview = dict(row)
             preview.update(live=False, white=preview.pop('white_name'), black=preview.pop('black_name'))
@@ -2343,7 +2390,7 @@ def get_history_game(data):
     if not token:
         return
     with db_connect() as conn:
-        row = conn.execute('SELECT * FROM history WHERE id=? AND (white_token=? OR black_token=?)',
+        row = conn.execute('SELECT h.*, COALESCE(wp.avatar,'') AS white_avatar, COALESCE(bp.avatar,'') AS black_avatar FROM history h LEFT JOIN players wp ON wp.token=h.white_token LEFT JOIN players bp ON bp.token=h.black_token WHERE h.id=? AND (h.white_token=? OR h.black_token=?)',
                            (row_id, token, token)).fetchone()
     if row:
         item = dict(row)
@@ -3518,7 +3565,7 @@ def v77_open_live(data):
         r=conn.execute('SELECT game_id FROM arena_v77_live_links WHERE code=?',(code,)).fetchone()
         if not r:return {'ok':False,'message':'Link not found.'}
         gid=r['game_id']
-        row=conn.execute('SELECT * FROM history h WHERE game_id=?',(gid,)).fetchone()
+        row=conn.execute('SELECT h.*, COALESCE(wp.avatar,'') AS white_avatar, COALESCE(bp.avatar,'') AS black_avatar FROM history h LEFT JOIN players wp ON wp.token=h.white_token LEFT JOIN players bp ON bp.token=h.black_token WHERE h.game_id=?',(gid,)).fetchone()
         if row:return {'ok':True,'game':arena_v77.safe_history(row)}
     # Existing watcher checks remain authoritative.
     with STATE_LOCK:
