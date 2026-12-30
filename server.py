@@ -1429,6 +1429,18 @@ HEALTH_RESULT = None
 HEALTH_UNTIL = 0.0
 
 
+@app.get('/public/pgn/<game_id>')
+def public_pgn_download(game_id):
+    # Completed public games only; no player tokens or chat data returned.
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', game_id):
+        return jsonify({'error': 'Invalid game ID'}), 400
+    with db_connect() as conn:
+        row = conn.execute('SELECT pgn FROM history WHERE game_id=? ORDER BY id DESC LIMIT 1', (game_id,)).fetchone()
+    if not row or not row['pgn']:
+        return jsonify({'error': 'PGN unavailable'}), 404
+    return Response(row['pgn'], content_type='application/x-chess-pgn; charset=utf-8', headers={'Content-Disposition': f'attachment; filename="Chess_Arena_{game_id}.pgn"', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
+
+
 @app.get('/health')
 def health():
     global HEALTH_RESULT, HEALTH_UNTIL
