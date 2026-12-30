@@ -1483,7 +1483,15 @@ def public_games_list():
             continue
         white = get_player(game['white_token'])
         black = get_player(game['black_token'])
+        wt, bt = clock_values(game)
+        board = game['board']
+        last_san = ''
+        if board.move_stack:
+            previous = board.copy(stack=1)
+            last = previous.pop()
+            last_san = previous.san(last)
         items.append({
+            'fen': board.fen(), 'white_time': wt, 'black_time': bt, 'last_san': last_san,
             'game_id': game_id, 'white': white['username'], 'black': black['username'],
             'white_rating': white['rating'], 'black_rating': black['rating'],
             'control': game['control'], 'rated': bool(game.get('rated', True)),
@@ -2178,6 +2186,21 @@ def v10_lounge(data):
             preview = dict(row)
             preview.update(live=False, white=preview.pop('white_name'), black=preview.pop('black_name'))
     return {'ok': True, 'preview': preview, 'challenges': challenges}
+
+
+@secure_event('arena21_watch_snapshot')
+def arena21_watch_snapshot(data):
+    # Read only: never joins rooms, changes player session, or touches clocks.
+    gid = (data or {}).get('game_id')
+    if not isinstance(gid, str):
+        return {'ok': False, 'message': 'Invalid game.'}
+    with STATE_LOCK:
+        game = GAMES.get(gid)
+        if not game:
+            return {'ok': False, 'message': 'Game no longer available.'}
+        payload = game_payload(gid, game)
+        keys = ('game_id','fen','turn','game_over','result','white_time','black_time','clock_running','white_name','black_name','white_rating','black_rating','control','rated','moves')
+        return {'ok': True, 'game': {k: payload[k] for k in keys}}
 
 
 @secure_event('watch_game')
