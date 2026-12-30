@@ -331,13 +331,13 @@ def secure_event(event):
                 return {'ok': False, 'message': 'Invalid request.'}
             identity = token or sid
             if (not rate_allowed(('socket-total', identity), 360) or
-                    not rate_allowed(('socket-event', identity, event), (min(EVENT_LIMITS.get(event, 120), 20) if event.startswith(('v6_','v7_','v71_','v77_')) else EVENT_LIMITS.get(event, 120))) or
+                    not rate_allowed(('socket-event', identity, event), (min(EVENT_LIMITS.get(event, 120), 20) if event.startswith(('v6_','v7_','v71_','v77_','v103_')) else EVENT_LIMITS.get(event, 120))) or
                     (event == 'register_player' and not rate_allowed(('register-ip', _peer()), 300))):
                 if event != 'game_chat':
                     emit('action_error', {'action': event, 'message': 'Too many requests. Try again shortly.'})
                 return {'ok': False, 'message': 'Too many requests. Try again shortly.'}
             # Isolate expensive reads and registration from gameplay events.
-            if event.startswith(('v77_','v84_','v10_')) or event in ('register_player', 'get_history', 'get_history_game',
+            if event.startswith(('v77_','v84_','v10_','v103_')) or event in ('register_player', 'get_history', 'get_history_game',
                          'get_public_games', 'get_current_games', 'get_profile',
                          'watch_game', 'join_private_invite', 'start_private_invite', 'v6_profile_stats', 'v6_social_get', 'v6_social_action', 'v6_friend_challenge', 'v6_share_game', 'v7_invite_create', 'v71_profile', 'v71_owner_dashboard', 'v76_fairplay', 'v71_analysis_used', 'v71_card_link'):
                 if not SOCKET_READ_SLOTS.acquire(blocking=False):
@@ -530,6 +530,9 @@ def v6_schema(conn, existing=None):
           player_a TEXT NOT NULL, player_b TEXT NOT NULL, requested_by TEXT NOT NULL,
           accepted INTEGER NOT NULL DEFAULT 0, created DOUBLE PRECISION NOT NULL,
           PRIMARY KEY(player_a,player_b))''',
+        'arena_referrals': '''CREATE TABLE IF NOT EXISTS arena_referrals (
+          invited_token TEXT PRIMARY KEY, inviter_token TEXT NOT NULL,
+          created DOUBLE PRECISION NOT NULL, CHECK(invited_token <> inviter_token))''',
         'arena_analysis_users': '''CREATE TABLE IF NOT EXISTS arena_analysis_users (
           player_token TEXT PRIMARY KEY)''',
         'arena_shared_replays': '''CREATE TABLE IF NOT EXISTS arena_shared_replays (
@@ -539,6 +542,8 @@ def v6_schema(conn, existing=None):
     for table, sql in definitions.items():
         if existing is None or table not in existing:
             conn.execute(sql)
+    if existing is None or 'arena_referrals' not in existing:
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_arena_referrals_inviter ON arena_referrals(inviter_token)')
     if existing is None or 'arena_friends' not in existing:
         conn.execute('CREATE INDEX IF NOT EXISTS idx_arena_friend_b ON arena_friends(player_b)')
 
@@ -1090,6 +1095,7 @@ def game_payload(game_id, game, token=None):
     white_moves, black_moves = move_counts(game)
     data = {
         'game_id': game_id,
+        'tournament_id': game.get('tournament_id'),
         'fen': board.fen(),
         'turn': 'white' if board.turn == chess.WHITE else 'black',
         'game_over': bool(game.get('result')) or board.is_game_over(),
@@ -1115,6 +1121,7 @@ def game_payload(game_id, game, token=None):
         'white_founder': v71_is_owner(game['white_token']),
         'black_founder': v71_is_owner(game['black_token']),
         'spectator_count': v71_spectator_count(game_id),
+        'rematch_game_id': game.get('rematch_game_id'),
         'white_avatar': white_player.get('avatar', ''),
         'black_avatar': black_player.get('avatar', ''),
     }
@@ -1981,7 +1988,7 @@ def request_rematch(data):
     token = SID_TOKENS.get(request.sid)
     with STATE_LOCK:
         old = GAMES.get(old_game_id)
-        if not token or not old or token not in (old['white_token'], old['black_token']) or not (old.get('result') or old['board'].is_game_over()):
+        if not token or not old or old.get('tournament_id') or token not in (old['white_token'], old['black_token']) or not (old.get('result') or old['board'].is_game_over()):
             emit('action_error', {'action': 'request_rematch', 'message': 'Rematch is unavailable for this game.'})
             return
         other = old['black_token'] if token == old['white_token'] else old['white_token']
@@ -2003,7 +2010,7 @@ def accept_rematch(data):
     with STATE_LOCK:
         old = GAMES.get(old_game_id)
         pending = REMATCH_REQUESTS.get(old_game_id)
-        if not old or not pending or token != pending.get('opponent'):
+        if not old or old.get('tournament_id') or not pending or token != pending.get('opponent'):
             emit('action_error', {'action': 'accept_rematch', 'message': 'This rematch request is no longer available.'})
             return
         sid_requester = SESSIONS.get(pending['requester'])
@@ -2032,7 +2039,12 @@ def accept_rematch(data):
             prefs_b['side'] = 'white' if prefs_a['side'] == 'black' else 'black'
         WAITING.pop(a,None);WAITING.pop(b,None)
         REMATCH_REQUESTS.pop(old_game_id, None)
-        start_game(a,b,prefs_a,prefs_b,sid_requester,sid_opponent,v7_series=next_series)
+        new_id = start_game(a,b,prefs_a,prefs_b,sid_requester,sid_opponent,v7_series=next_series)
+        old['rematch_game_id'] = new_id
+        with V71_VIEW_LOCK:
+            viewers = [sid for sid, gid in V71_VIEWERS.items() if gid == old_game_id]
+        for sid in viewers:
+            socketio.emit('spectator_rematch_ready', {'game_id': old_game_id, 'rematch_game_id': new_id}, to=sid)
         if next_series:
             series['next_started'] = True
 
@@ -2455,6 +2467,36 @@ def v6_social_action(data):
             conn.execute('DELETE FROM arena_friends WHERE player_a=? AND player_b=?',(a,b))
     return {'ok':True,'message':'Friend list updated.'}
 
+def v103_referral_summary(conn, token):
+    row=conn.execute('SELECT COUNT(*) AS n FROM arena_referrals WHERE inviter_token=?',(token,)).fetchone()
+    accepted=conn.execute('SELECT 1 FROM arena_referrals WHERE invited_token=?',(token,)).fetchone()
+    return {'invited_accounts':int(row['n']), 'claimed':bool(accepted)}
+
+def v103_referral_claim(conn, token, code):
+    if not isinstance(code,str) or not re.fullmatch(r'[A-Za-z0-9_-]{12}',code):
+        return {'ok':False,'message':'Invalid invitation code.'}
+    row=conn.execute('SELECT c.player_token FROM arena_friend_codes c JOIN players p ON p.token=c.player_token WHERE c.public_code=?',(code,)).fetchone()
+    if not row or row['player_token']==token:
+        return {'ok':False,'message':'Invalid invitation or your own code.'}
+    if not conn.execute('SELECT 1 FROM players WHERE token=?',(token,)).fetchone():
+        return {'ok':False,'message':'Account unavailable.'}
+    # Attribution only; no monetary, Elo or premium rewards. One claim per account.
+    conn.execute('INSERT INTO arena_referrals(invited_token,inviter_token,created) VALUES(?,?,?) ON CONFLICT(invited_token) DO NOTHING',(token,row['player_token'],time.time()))
+    stored=conn.execute('SELECT inviter_token FROM arena_referrals WHERE invited_token=?',(token,)).fetchone()
+    if stored['inviter_token']!=row['player_token']:
+        return {'ok':False,'message':'This account already accepted another invitation.'}
+    return {'ok':True,'message':'Invitation accepted.',**v103_referral_summary(conn,token)}
+
+@secure_event('v103_referral')
+def v103_referral(data):
+    token=SID_TOKENS.get(request.sid)
+    if data.get('action') not in ('summary','claim'):
+        return {'ok':False,'message':'Invalid invitation action.'}
+    with db_connect() as conn:
+        if data['action']=='claim':
+            return v103_referral_claim(conn,token,data.get('code'))
+        return {'ok':True,**v103_referral_summary(conn,token)}
+
 @secure_event('v6_friend_challenge')
 def v6_friend_challenge(data):
     token=SID_TOKENS.get(request.sid)
@@ -2549,13 +2591,15 @@ def v71_finished_resume(token, game_id):
     if not row:
         return None
     g=dict(row)
+    with db_connect() as conn:
+        tour=conn.execute('SELECT tournament_id FROM arena_tournament_games WHERE game_id=?',(game_id,)).fetchone()
     parsed=chess.pgn.read_game(StringIO(g.get('pgn') or ''))
     b=parsed.board() if parsed else chess.Board()
     moves=[]; last=None
     if parsed:
         for m in parsed.mainline_moves():
             moves.append(b.san(m));last=m.uci();b.push(m)
-    return {'game_id':game_id,'fen':g.get('final_fen') or b.fen(),'turn':'white' if b.turn else 'black',
+    return {'game_id':game_id,'tournament_id':tour['tournament_id'] if tour else None,'fen':g.get('final_fen') or b.fen(),'turn':'white' if b.turn else 'black',
             'moves':moves,'last_move':last,'game_over':True,'result':g['result'],'clock_running':False,
             'control':g['control'],'rated':bool(g['rated']),'cancel_allowed':False,
             'white_name':g['white_name'],'black_name':g['black_name'],'white_rating':g['white_rating'],'black_rating':g['black_rating'],
@@ -2638,10 +2682,13 @@ def v71_owner_dashboard(data):
     with db_connect() as conn:
         users=int(conn.execute('SELECT COUNT(*) AS n FROM players').fetchone()['n'])
         completed=int(conn.execute('SELECT COUNT(*) AS n FROM history').fetchone()['n'])
+        growth=conn.execute('SELECT COUNT(*) AS total, SUM(CASE WHEN created>=? THEN 1 ELSE 0 END) AS recent FROM arena_referrals',(time.time()-7*86400,)).fetchone()
+        activity=conn.execute("SELECT COUNT(*) AS n FROM history WHERE created>=? AND result IN ('1-0','0-1','1/2-1/2')",(time.time()-7*86400,)).fetchone()
         names=conn.execute('SELECT p.username FROM arena_analysis_users a JOIN players p ON p.token=a.player_token ORDER BY p.username,a.player_token LIMIT 51 OFFSET ?',(offset,)).fetchall()
     return {'ok':True,'online':online,'active_matches':active,'spectators':viewers,'bot_sessions':bots,
             'players':users,'completed_games':completed,'database':'PostgreSQL' if USE_POSTGRES else 'SQLite',
             'status':'OK','database_query_ms':round((time.monotonic()-started)*1000),
+            'growth':{'invited_accounts':int(growth['total']),'invites_7d':int(growth['recent'] or 0),'finished_7d':int(activity['n'])},
             'analysis_users':[r['username'] for r in names[:50]],'more':len(names)>50,'offset':offset}
 
 
@@ -3452,11 +3499,62 @@ def v77_remember_inline(invite_id,inline_id,animated):
 
 
 def v84_notify_tournament(e):
-    msg='Tournament completed.' if e['status']=='finished' else 'Tournament round '+str(e['round'])+' is ready.'
+    msg='Tournament completed.' if e['status']=='finished' else 'Tournament updated.'
     for p in e['players']:
-        if e['status']=='running' and not any(p['id'] in (m['white'],m['black']) and m['round']==e['round'] and not m['result'] for m in e['matches']):continue
         sid=SESSIONS.get(p['id'])
-        if sid:socketio.emit('v84_tournament_notice',{'id':e['id'],'title':e['title'],'message':msg},to=sid)
+        pending=any(p['id'] in (m['white'],m['black']) and m['result'] is None and not m['game_id'] and m['round']==e['round'] for m in e['matches'])
+        if sid:socketio.emit('v84_tournament_notice',{'id':e['id'],'title':e['title'],'message':msg,'status':e['status'],'attention':pending},to=sid)
+
+def vT_available():
+    with STATE_LOCK:
+        busy={t for g in GAMES.values() if not g.get('result') and not g['board'].is_game_over() for t in (g['white_token'],g['black_token'])}
+        return set(SESSIONS)-busy
+
+def vT_view(e,token,owner):
+    out=at84.public_view(e,token,owner)
+    out['live_games']=[]
+    if e['private'] and not (out['joined'] or owner):return out
+    names={p['id']:p for p in e['players']}
+    with STATE_LOCK:
+        for m in e['matches']:
+            if not m['game_id'] or m['result'] is not None:continue
+            g=GAMES.get(m['game_id'])
+            if not g or g.get('result') or g['board'].is_game_over():continue
+            w,b=clock_values(g)
+            out['live_games'].append({'match_id':m['id'],'round':m['round'],'white':names[m['white']]['name'],'black':names[m['black']]['name'],'fen':g['board'].fen(),'white_time':w,'black_time':b,'turn':'white' if g['board'].turn else 'black'})
+            if len(out['live_games'])>=16:break
+    return out
+
+def vT_worker():
+    startup=time.time()
+    while True:
+        delay=10
+        try:
+            with db_connect() as conn:
+                rows=conn.execute("SELECT id,state_json FROM arena_tournaments WHERE state_json LIKE ? OR state_json LIKE ? OR state_json LIKE ? OR state_json LIKE ?",('%"status":"running"%','%"status": "running"%','%"status":"open"%','%"status": "open"%')).fetchall()
+            candidates=[]
+            for row in rows:
+                preview=json.loads(row['state_json'])
+                if preview['status']=='running' or (preview['status']=='open' and preview.get('starts_at') and preview['starts_at']<=time.time()):candidates.append(row)
+            available=vT_available() if candidates else set()
+            for row in candidates:
+                changed=None
+                with db_connect() as conn:
+                    if not USE_POSTGRES:conn.execute('BEGIN IMMEDIATE')
+                    ev=at84.load(conn,row['id'],USE_POSTGRES)
+                    if ev and (ev['status']=='running' or (ev['status']=='open' and ev.get('starts_at'))):
+                        delay=3
+                        grace=False
+                        if time.time()-startup<45:
+                            for m in ev['matches']:
+                                if m['result'] is None and not m['game_id'] and m.get('ready_until') and m['ready_until']<startup:
+                                    m['ready_until']=startup+45;grace=True
+                        if at84.tick(ev,online=available) or grace:
+                            at84.save(conn,ev);changed=ev
+                if changed:v84_notify_tournament(changed)
+        except Exception:
+            app.logger.exception('Tournament scheduler temporarily unavailable')
+        socketio.sleep(delay)
 
 # Tournament operations are authenticated; only Founder can publish/start/cancel.
 def v101_achievement_summary(conn, token):
@@ -3521,11 +3619,33 @@ def v84_tournament(data):
             if not e['private'] or owner or any(p['id']==token for p in e['players']):
                 items.append({k:e[k] for k in ('id','title','format','control','status','private','round','rounds')}|{'count':len(e['players']),'max_players':e['max_players'],'joined':any(p['id']==token for p in e['players']),'owner':owner})
         return {'ok':True,'items':items,'owner':owner}
+    if action=='mine':
+        with db_connect() as conn:
+            rows=conn.execute("SELECT state_json FROM arena_tournaments ORDER BY created DESC LIMIT 100").fetchall()
+        for row in rows:
+            e=json.loads(row['state_json'])
+            if e['status']=='running' and any(p['id']==token for p in e['players']):
+                return {'ok':True,'event':vT_view(e,token,owner)}
+        return {'ok':True,'event':None}
+    if action=='watch':
+        with db_connect() as conn:e=at84.load(conn,eid)
+        if not e or (e['private'] and not owner and not any(p['id']==token for p in e['players'])):return {'ok':False,'message':'Tournament unavailable.'}
+        match=next((m for m in e['matches'] if m['id']==data.get('match_id') and m['game_id'] and not m['result']),None)
+        if not match:return {'ok':False,'message':'Match unavailable.'}
+        with STATE_LOCK:
+            if game_for_player(token)[0]:return {'ok':False,'message':'Finish your active game first.'}
+            gid=match['game_id'];g=GAMES.get(gid);sid=request.sid
+            if not g or g.get('result'):return {'ok':False,'message':'Match finished.'}
+            v71_set_spectator(sid,gid);join_room(gid,sid=sid)
+            payload=game_payload(gid,g);payload['spectator']=True
+            emit('watch_game_data',payload);emit('chat_history',list(g.get('chat',[]))[-200:])
+        return {'ok':True}
     if action=='detail':
         with db_connect() as conn:e=at84.load(conn,eid)
         if not e:return {'ok':False,'message':'Tournament not found.'}
-        return {'ok':True,'event':at84.public_view(e,token,owner)}
+        return {'ok':True,'event':vT_view(e,token,owner)}
     new_game=None
+    available=vT_available()
     with (STATE_LOCK if action=='ready' else nullcontext()):
         with db_connect() as conn:
             if not USE_POSTGRES:conn.execute('BEGIN IMMEDIATE')
@@ -3533,7 +3653,10 @@ def v84_tournament(data):
                 title=data.get('title','');fmt=data.get('format');control=data.get('control');cap=data.get('max_players',16);rounds=data.get('rounds',5)
                 if not isinstance(title,str) or not 1<=len(title.strip())<=64 or fmt not in at84.FORMATS or not isinstance(control,str) or not parse_control(control) or type(cap) is not int or not 2<=cap<=32 or type(rounds) is not int or not 1<=rounds<=10 or type(data.get('private',False)) is not bool:
                     return {'ok':False,'message':'Check tournament name, format, time and size.'}
-                e=at84.create(conn,title.strip(),fmt,control,data.get('private',False),cap,rounds)
+                duration=data.get('duration',30);starts_at=data.get('starts_at')
+                if type(duration) is not int or not 5<=duration<=180 or (starts_at is not None and (type(starts_at) not in (int,float) or not time.time()+10<=starts_at<=time.time()+30*86400)):
+                    return {'ok':False,'message':'Invalid duration or scheduled start.'}
+                e=at84.create(conn,title.strip(),fmt,control,data.get('private',False),cap,rounds,duration,starts_at)
             else:
                 e=at84.load(conn,eid,USE_POSTGRES)
                 if not e:return {'ok':False,'message':'Tournament not found.'}
@@ -3549,8 +3672,16 @@ def v84_tournament(data):
                     if e['status']!='open':return {'ok':False,'message':'Tournament has started.'}
                     e['players']=[p for p in e['players'] if p['id']!=token]
                 elif action=='start':
-                    try:at84.start(e)
+                    try:at84.start(e,online=available)
                     except ValueError as exc:return {'ok':False,'message':str(exc)}
+                elif action in ('pause','rejoin'):
+                    if not member or e['status']!='running' or e['format']!='arena':return {'ok':False,'message':'Arena only.'}
+                    if any(token in (m['white'],m['black']) and m['result'] is None for m in e['matches']):return {'ok':False,'message':'Finish or wait for your current pairing.'}
+                    paused=set(e.get('paused',[]))
+                    if action=='pause':paused.add(token)
+                    else:paused.discard(token)
+                    e['paused']=list(paused)
+                    at84.tick(e,online=available)
                 elif action=='cancel':
                     if e['status'] not in ('open','running'):return {'ok':False,'message':'Tournament already closed.'}
                     if any(m['game_id'] and not m['result'] for m in e['matches']):return {'ok':False,'message':'Finish active tournament games before cancelling.'}
@@ -3564,6 +3695,9 @@ def v84_tournament(data):
                         new_game=(gid,g,[token],False)
                     else:
                         w,b=m['white'],m['black']
+                        if not m.get('ready_until'):m['ready_until']=time.time()+at84.READY_SECONDS
+                        if time.time()>=m['ready_until']:return {'ok':False,'message':'Ready time expired. Waiting for next pairing.'}
+                        if e['format']=='arena' and time.time()>=e.get('ends_at',0):return {'ok':False,'message':'Tournament time ended.'}
                         if game_for_player(token)[0]:return {'ok':False,'message':'Finish your active game first.'}
                         if token not in m['ready']:m['ready'].append(token)
                         if len(m['ready'])==2 and all(SESSIONS.get(x) and not game_for_player(x)[0] for x in (w,b)):
@@ -3586,11 +3720,12 @@ def v84_tournament(data):
                 for rid in [rid for rid,item in LOBBY.items() if item['owner']==player]:LOBBY.pop(rid,None)
                 v71_set_spectator(sid);join_room(gid,sid=sid)
                 socketio.emit('match_found' if new else 'resume_game',game_payload(gid,g,player),to=sid)
-    if action=='start':
+    if action in ('start','ready','pause','rejoin','cancel'):
         try:v84_notify_tournament(e)
         except Exception:app.logger.warning('Tournament notification unavailable')
-    return {'ok':True,'event':at84.public_view(e,token,owner)}
+    return {'ok':True,'event':vT_view(e,token,owner)}
 
+socketio.start_background_task(vT_worker)
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', '5000'))
