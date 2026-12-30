@@ -1126,7 +1126,7 @@ def game_payload(game_id, game, token=None):
     }
     if game.get('v7_series'):
         data['series'] = v7_series_view(game, {game['white_token']: white_player['username'], game['black_token']: black_player['username']})
-    if game.get('private_invite_id'):
+    if game.get('private_invite_id') and token in (game['white_token'], game['black_token']):
         data['private_invite_id'] = game['private_invite_id']
     if token:
         data['color'] = player_color(game, token)
@@ -1461,8 +1461,7 @@ def health():
 
 
 def is_public_live_game(game):
-    return (not game.get('result') and not game['board'].is_game_over()
-            and not game.get('private_invite_id') and not game.get('tournament_private'))
+    return not game.get('result') and not game['board'].is_game_over()
 
 
 def public_games_list():
@@ -2109,7 +2108,7 @@ def get_public_games(data=None):
         live.sort(key=lambda x:not x['featured'])
         rows = conn.execute('''SELECT id, game_id, white_name, black_name, result, pgn,
                                control, created, white_rating, black_rating, rated
-                               FROM history h WHERE NOT EXISTS (SELECT 1 FROM telegram_invites i WHERE i.game_id=h.game_id) AND NOT EXISTS (SELECT 1 FROM arena_tournament_games t WHERE t.game_id=h.game_id AND t.private=1) ORDER BY id DESC LIMIT 30''').fetchall()
+                               FROM history h WHERE 1=1 ORDER BY id DESC LIMIT 30''').fetchall()
     completed = []
     for row in rows:
         item = dict(row)
@@ -2128,7 +2127,7 @@ def v10_lounge(data):
     preview = None
     challenges = []
     with STATE_LOCK:
-        # Match the privacy boundary of public_games_list; never expose invite positions.
+        # All online matches are public, including invitation matches.
         candidates = ((gid, g) for gid, g in GAMES.items()
                       if is_public_live_game(g))
         chosen = None
@@ -2161,8 +2160,7 @@ def v10_lounge(data):
         with db_connect() as conn:
             row = conn.execute('''SELECT game_id,white_name,black_name,result,pgn,control,
                                        white_rating,black_rating,rated
-                FROM history h WHERE NOT EXISTS (SELECT 1 FROM telegram_invites i WHERE i.game_id=h.game_id)
-                AND NOT EXISTS (SELECT 1 FROM arena_tournament_games t WHERE t.game_id=h.game_id AND t.private=1)
+                FROM history h WHERE 1=1
                 ORDER BY id DESC LIMIT 1''').fetchone()
         if row:
             preview = dict(row)
@@ -2176,7 +2174,7 @@ def watch_game(data):
     sid = request.sid
     with STATE_LOCK:
         game = GAMES.get(game_id)
-        if not game or ((game.get('private_invite_id') or game.get('tournament_private')) and SID_TOKENS.get(sid) not in (game['white_token'], game['black_token'])):
+        if not game:
             emit('action_error', {'action': 'watch_game', 'message': 'This game is no longer available.'})
             return
         join_room(game_id, sid=sid)
@@ -3457,7 +3455,7 @@ def v77_feature(data):
     if not isinstance(gid,str) or len(gid)>40:return {'ok':False}
     with STATE_LOCK:
         g=GAMES.get(gid)
-        if not g or g.get('private_invite_id') or g.get('tournament_private') or g.get('result'):return {'ok':False,'message':'Public live games only.'}
+        if not g or not is_public_live_game(g):return {'ok':False,'message':'Public live games only.'}
     with db_connect() as conn:conn.execute('INSERT INTO arena_v77_featured(slot,game_id) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET game_id=excluded.game_id',(gid,))
     global V77_FEATURED
     V77_FEATURED=gid
@@ -3469,14 +3467,10 @@ def v77_share_live(data):
     if not isinstance(gid,str) or len(gid)>40:return {'ok':False}
     with STATE_LOCK:
         g=GAMES.get(gid)
-        if g and (g.get('private_invite_id') or g.get('tournament_private')):
-            if token not in (g['white_token'],g['black_token']) and V71_VIEWERS.get(sid)!=gid:
-                return {'ok':False,'message':'Game unavailable.'}
-            return {'ok':True,'invite_id':g['private_invite_id']}
         public_live=bool(g and not g.get('result') and not g['board'].is_game_over())
     with db_connect() as conn:
         if not public_live:
-            row=conn.execute('SELECT game_id FROM history h WHERE game_id=? AND NOT EXISTS (SELECT 1 FROM telegram_invites i WHERE i.game_id=h.game_id) AND NOT EXISTS (SELECT 1 FROM arena_tournament_games t WHERE t.game_id=h.game_id AND t.private=1)',(gid,)).fetchone()
+            row=conn.execute('SELECT game_id FROM history h WHERE game_id=?',(gid,)).fetchone()
             if not row:return {'ok':False,'message':'Game unavailable.'}
         code=arena_v77.live_code(conn,gid)
     return {'ok':True,'code':code}
@@ -3489,12 +3483,12 @@ def v77_open_live(data):
         r=conn.execute('SELECT game_id FROM arena_v77_live_links WHERE code=?',(code,)).fetchone()
         if not r:return {'ok':False,'message':'Link not found.'}
         gid=r['game_id']
-        row=conn.execute('SELECT * FROM history h WHERE game_id=? AND NOT EXISTS (SELECT 1 FROM telegram_invites WHERE game_id=?) AND NOT EXISTS (SELECT 1 FROM arena_tournament_games t WHERE t.game_id=h.game_id AND t.private=1)',(gid,gid)).fetchone()
+        row=conn.execute('SELECT * FROM history h WHERE game_id=?',(gid,)).fetchone()
         if row:return {'ok':True,'game':arena_v77.safe_history(row)}
-    # Existing watcher checks remain authoritative; don't bypass private access.
+    # Existing watcher checks remain authoritative.
     with STATE_LOCK:
         g=GAMES.get(gid)
-        if not g or g.get('private_invite_id') or g.get('tournament_private'):return {'ok':False,'message':'Game unavailable.'}
+        if not g:return {'ok':False,'message':'Game unavailable.'}
         token=SID_TOKENS[request.sid]
         if game_for_player(token)[0] and token not in (g['white_token'],g['black_token']):return {'ok':False,'message':'Finish your active match first.'}
         old=V71_VIEWERS.get(request.sid)
