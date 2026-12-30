@@ -1347,7 +1347,10 @@ body:has(#v102Lounge:not([hidden])) :is(.app-header,#status,#gamePage,#bottom){v
 /* Desktop Experience 2.0 — layout only; board renderer, clocks and engine stay intact. */
 .v906-nav,.v906-history,.arena-desktop-fullscreen{display:none}
 .arena-desktop-fullscreen[hidden]{display:none!important}
-body.arena-watching #bottom :is(#resignBtn,#drawBtn,#v75TakebackBtn,#arenaCancelMatch,#chatBottomButton),
+#bottom #arenaSpectatorMoves{display:none!important}
+body.arena-watching #bottom #arenaSpectatorMoves{display:flex!important;order:1}
+body.arena-watching #bottom #chatBottomButton{order:2}
+body.arena-watching #bottom :is(#resignBtn,#drawBtn,#v75TakebackBtn,#arenaCancelMatch),
 body.arena-watching #gamePage #v7ZenBtn{display:none!important}
 @media(min-width:1000px) and (orientation:landscape){
  :root{
@@ -1389,7 +1392,7 @@ body.arena-watching #gamePage #v7ZenBtn{display:none!important}
  body:not(.v7-zen) #gamePage.active-page>#bottom{grid-column:2;grid-row:10;position:static!important;inset:auto!important;width:100%!important;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px!important;margin:0!important;padding:6px!important;border:1px solid var(--arena-desk-line);border-radius:10px;background:var(--arena-desk-panel);box-shadow:none}
  body:not(.v7-zen) #gamePage.active-page>#bottom button{min-width:0!important;min-height:43px!important;max-width:none!important;padding:4px!important;font-size:12px!important;line-height:1.15;border:1px solid var(--arena-desk-line);border-radius:7px;display:flex;justify-content:center;align-items:center;background:#293d32}
  body:not(.v7-zen) #gamePage.active-page>#bottom button span{font-size:18px!important;line-height:19px!important}
- body.arena-watching:not(.v7-zen) #gamePage.active-page>#bottom{grid-template-columns:1fr}
+ body.arena-watching:not(.v7-zen) #gamePage.active-page>#bottom{grid-template-columns:repeat(3,minmax(0,1fr))}
  body:not(.v7-zen) #gamePage.active-page .player-clock{min-width:85px!important;font-size:25px!important}
  /* Keep the original player colours and active-clock highlight. */
  body:not(.v7-bot-zen) #botPage #botGame.bot-wrap[style*="display: block"]{
@@ -1525,7 +1528,7 @@ body.arena-watching #gamePage #v7ZenBtn{display:none!important}
 </div>
 <div id="promotion" role="dialog" aria-modal="true" aria-label="Choose pawn promotion"><p>Choose promotion:</p><button onclick="promote('q')">♕</button><button onclick="promote('r')">♖</button><button onclick="promote('b')">♗</button><button onclick="promote('n')">♘</button></div>
 <aside id="v75TakebackPrompt" hidden role="dialog" aria-label="Takeback request"><strong>Takeback request</strong><p id="v75TakebackText"></p><div><button onclick="v75RespondTakeback(true)">Accept</button><button class="secondary" onclick="v75RespondTakeback(false)">Decline</button></div></aside><div id="bottom">
- <button onclick="openDrawer()"><span>☰</span>Menu</button><button id="resignBtn" disabled onclick="resignGame()"><span>⚑</span>Resign</button><button id="drawBtn" disabled onclick="offerDraw()"><span>½</span>Draw</button><button id="arenaCancelMatch" onclick="cancelAction()"><span>×</span>Cancel</button><button id="v75TakebackBtn" disabled onclick="v75RequestTakeback()"><span>↶</span>Takeback</button><button id="chatBottomButton" onclick="openChat()"><span>◯</span>Chat<i id="chatUnread" hidden aria-label="Unread messages"></i></button>
+ <button onclick="openDrawer()"><span>☰</span>Menu</button><button id="resignBtn" disabled onclick="resignGame()"><span>⚑</span>Resign</button><button id="drawBtn" disabled onclick="offerDraw()"><span>½</span>Draw</button><button id="arenaCancelMatch" onclick="cancelAction()"><span>×</span>Cancel</button><button id="v75TakebackBtn" disabled onclick="v75RequestTakeback()"><span>↶</span>Takeback</button><button id="chatBottomButton" onclick="openChat()"><span>◯</span>Chat<i id="chatUnread" hidden aria-label="Unread messages"></i></button><button id="arenaSpectatorMoves" type="button" onclick="openMoves()"><span>☷</span>Moves</button>
 </div>
 <div id="drawer"><div class="drawer-top"><div class="drawer-brand"><span aria-hidden="true">♞</span>Chess Arena</div><button class="icon-btn" type="button" onclick="closeDrawer()" aria-label="Close menu">×</button></div>
  <header class="drawer-profile" onclick="v102Route('profile')" role="button" tabindex="0" onkeydown="if(event.key==='Enter')v102Route('profile')">
@@ -2279,7 +2282,7 @@ function showPublicGames(){closeDrawer();openPanel('Public Games','public');cons
 function showMyGames(){closeDrawer();openPanel('My Games','history');const content=$('panelContent');content.innerHTML='<div class="filter-tabs"><button id="historyAll" class="active" onclick="setHistoryFilter(\'all\')">◷ All Games</button><button id="historyRated" onclick="setHistoryFilter(\'rated\')">☆ Rated</button><button id="historyUnrated" onclick="setHistoryFilter(\'unrated\')">⊘ Unrated</button></div><div id="historyList" class="empty-state">Loading game history...</div>';historyItems=[];historyFilter='all';if(socket&&connected)socket.emit('get_history');else $('historyList').textContent='Connect to the server to view history.'}
 function openMoves(){openPanel('Moves','moves');selectTab('notation')}
 function openChat(){openPanel('Moves','moves');selectTab('chat');v6SetUnread(false)}
-function selectTab(tabName){v75PanelMode('moves');panelMode='moves';panelTab=tabName;const panel=$('panel');panel.classList.toggle('chat-mode',tabName==='chat');$('tabs').style.display='flex';$('panelTitle').textContent='Moves';$('panelContent').style.display='none';$('copyPgnBtn').style.display=tabName==='notation'?'inline-block':'none';v75NotationActions();$('notationTab').classList.toggle('activeTab',tabName==='notation');$('chatTab').classList.toggle('activeTab',tabName==='chat');$('moves').style.display=tabName==='notation'?'block':'none';$('chatLog').style.display=tabName==='chat'?'block':'none';$('chatInputRow').style.display=tabName==='chat'?'flex':'none';if(tabName==='notation')renderMoves();else{v77NotationSync();$('v75NotationOpening').hidden=true;renderChat();v6SetUnread(false)}}
+function selectTab(tabName){v75PanelMode('moves');panelMode='moves';panelTab=tabName;const panel=$('panel');panel.classList.toggle('chat-mode',tabName==='chat');$('tabs').style.display='flex';$('panelTitle').textContent=tabName==='chat'?'Chat':'Moves';$('panelContent').style.display='none';$('copyPgnBtn').style.display=tabName==='notation'?'inline-block':'none';v75NotationActions();$('notationTab').classList.toggle('activeTab',tabName==='notation');$('chatTab').classList.toggle('activeTab',tabName==='chat');$('moves').style.display=tabName==='notation'?'block':'none';$('chatLog').style.display=tabName==='chat'?'block':'none';$('chatInputRow').style.display=tabName==='chat'?'flex':'none';if(tabName==='notation')renderMoves();else{v77NotationSync();$('v75NotationOpening').hidden=true;renderChat();v6SetUnread(false)}}
 let historyItems=[],historyFilter='all',publicTab='live',publicData={live:[],completed:[]};
 function setHistoryFilter(filter){historyFilter=filter;['all','rated','unrated'].forEach(k=>{const el=$('history'+k[0].toUpperCase()+k.slice(1));if(el)el.classList.toggle('active',k===filter)});renderHistory(historyItems)}
 function setPublicTab(tab){publicTab=tab;$('publicLiveTab').classList.toggle('active',tab==='live');$('publicDoneTab').classList.toggle('active',tab==='completed');renderPublicGames(publicData)}
