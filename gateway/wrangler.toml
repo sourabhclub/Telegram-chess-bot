@@ -1,0 +1,19 @@
+name = "chess-arena-gateway"
+main = "worker.mjs"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+[vars]
+BOT_USERNAME = "SourabhChessBot"
+ORIGIN = "https://telegram-chess-bot-7qtq.onrender.com"
+
+[[queues.producers]]
+binding = "SYNC"
+queue = "arena-inline"
+
+[[queues.consumers]]
+queue = "arena-inline"
+max_batch_size = 5
+max_batch_timeout = 1
+max_retries = 12
+dead_letter_queue = "arena-inline-failed"
