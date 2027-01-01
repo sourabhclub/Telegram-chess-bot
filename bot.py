@@ -156,48 +156,42 @@ async def play(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     )
 
 
-async def create_game(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+async def send_challenge(update, caption):
+    from server import create_telegram_invite_for_user
+    user = update.effective_user
+    message = update.effective_message
     try:
-        from server import create_telegram_invite_for_user
-        user = update.effective_user
-        invite_id = await asyncio.to_thread(create_telegram_invite_for_user, user.id, user.username or "", user.first_name or "", user.last_name or "")
+        invite_id = await asyncio.to_thread(create_telegram_invite_for_user, user.id,
+                                            user.username or "", user.first_name or "", user.last_name or "")
         deep_link = f"https://t.me/{BOT_USERNAME}?startapp=invite_{invite_id}"
         share_url = "https://t.me/share/url?url=" + quote(deep_link, safe="") + "&text=" + quote("Join my Chess Arena challenge! ♟", safe="")
         keyboard = InlineKeyboardMarkup([
             [InlineKeyboardButton("♟ Join Match", url=deep_link)],
             [InlineKeyboardButton("👥 Invite Player", url=share_url)],
         ])
-        await update.effective_message.reply_photo(
-            photo="https://raw.githubusercontent.com/sourabhclub/Telegram-chess-bot/main/chess_preview.png",
-            caption=("♟ *Chess Arena — Chess Challenge*\n\n"
-                     "A unique invitation is ready. You or your friend can set the settings first. "
-                     "The first save locks them. One opponent can play; others can watch and chat."),
-            parse_mode="Markdown", reply_markup=keyboard,
-        )
+        try:
+            await message.reply_photo(
+                photo="https://raw.githubusercontent.com/sourabhclub/Telegram-chess-bot/main/chess_preview.png",
+                caption=caption, parse_mode="Markdown", reply_markup=keyboard)
+        except BadRequest:
+            # Telegram may reject fetching the remote image. Preserve the same invitation.
+            await message.reply_text(caption, parse_mode="Markdown", reply_markup=keyboard)
+    except RetryAfter:
+        raise
     except Exception as exc:
-        logger.warning("Could not create private invitation (%s)", type(exc).__name__)
-        await update.effective_message.reply_text("Could not create a challenge right now. Please try again.")
+        logger.warning("Could not send private invitation (%s)", type(exc).__name__)
+        await message.reply_text("Could not send an invitation right now. Please try again.")
+
+
+async def create_game(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await send_challenge(update, "♟ *Chess Arena — Chess Challenge*\n\n"
+                         "A unique invitation is ready. You or your friend can set the settings first. "
+                         "The first save locks them. One opponent can play. Others can watch and chat.")
 
 
 async def invite_friends(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    try:
-        from server import create_telegram_invite_for_user
-        user = update.effective_user
-        invite_id = await asyncio.to_thread(create_telegram_invite_for_user, user.id, user.username or "", user.first_name or "", user.last_name or "")
-        deep_link = f"https://t.me/{BOT_USERNAME}?startapp=invite_{invite_id}"
-        share_url = "https://t.me/share/url?url=" + quote(deep_link, safe="") + "&text=" + quote("Join my Chess Arena challenge! ♟", safe="")
-        keyboard = InlineKeyboardMarkup([
-            [InlineKeyboardButton("♟ Join Match", url=deep_link)],
-            [InlineKeyboardButton("👥 Invite Player", url=share_url)],
-        ])
-        await update.effective_message.reply_photo(
-            photo="https://raw.githubusercontent.com/sourabhclub/Telegram-chess-bot/main/chess_preview.png",
-            caption="♟ *Chess Arena — Chess Challenge*\n\nShare this unique invitation with a friend. The first player to save settings locks the match settings.",
-            parse_mode="Markdown", reply_markup=keyboard,
-        )
-    except Exception as exc:
-        logger.warning("Could not create invite link (%s)", type(exc).__name__)
-        await update.effective_message.reply_text("Could not create an invitation right now. Please try again.")
+    await send_challenge(update, "♟ *Chess Arena — Chess Challenge*\n\n"
+                         "Share this unique invitation with a friend. The first player to save settings locks the match settings.")
 
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -234,9 +228,9 @@ async def inline_game_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     try:
         from server import create_telegram_invite_for_user
         user = query.from_user
-        invite_id = await asyncio.to_thread(
+        invite_id = await asyncio.wait_for(asyncio.to_thread(
             create_telegram_invite_for_user, user.id, user.username or "",
-            user.first_name or "", user.last_name or "", anonymous_inline=True)
+            user.first_name or "", user.last_name or "", anonymous_inline=True), timeout=6)
         persisted = time.monotonic()
         result = InlineQueryResultArticle(
             id="S" + invite_id,

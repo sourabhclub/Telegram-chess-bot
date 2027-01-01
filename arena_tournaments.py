@@ -47,6 +47,19 @@ def color_pair(e,a,b):
     def balance(x):return sum((m['white']==x)-(m['black']==x) for m in e['matches'] if m['black'] and m['result'] in RESULTS)
     return (a,b) if balance(a)<balance(b) or (balance(a)==balance(b) and e['round']%2==1) else (b,a)
 
+def swiss_pairs(pool, seen):
+    """Minimize repeats first, then distance in the standings (at most 32 players)."""
+    import networkx as nx
+    graph = nx.Graph()
+    for i, a in enumerate(pool):
+        for j in range(i+1, len(pool)):
+            repeated = frozenset((a, pool[j])) in seen
+            # One repeat costs more than every possible rank gap combined.
+            graph.add_edge(i, j, weight=j-i + repeated * len(pool)**2)
+    pairs = nx.min_weight_matching(graph)
+    return [(pool[i],pool[j]) for i,j in sorted(sorted(pair) for pair in pairs)]
+
+
 def next_round(e,now=None):
     e['round']+=1
     fmt=e['format']; players=[p['id'] for p in e['players']]
@@ -70,23 +83,7 @@ def next_round(e,now=None):
             previous={m['white'] for m in e['matches'] if m['result']=='bye'}
             bye=next((x for x in reversed(pool) if x not in previous),pool[-1]);pool.remove(bye);match(e,bye,None,now=now)
         seen={frozenset((m['white'],m['black'])) for m in e['matches'] if m['black']}
-        budget=[10000]
-        def solve(xs):
-            if not xs:return []
-            budget[0]-=1
-            if budget[0]<0:return None
-            a=xs[0]
-            for i in range(1,len(xs)):
-                b=xs[i]
-                if frozenset((a,b)) in seen:continue
-                rest=solve(xs[1:i]+xs[i+1:])
-                if rest is not None:return [(a,b)]+rest
-            return None
-        pairs=solve(pool)
-        if pairs is None:
-            pairs=[]
-            while pool:
-                a=pool.pop(0);i=next((i for i,b in enumerate(pool) if frozenset((a,b)) not in seen),0);pairs.append((a,pool.pop(i)))
+        pairs = swiss_pairs(pool, seen)
         for a,b in pairs:match(e,*color_pair(e,a,b),now=now)
     else:
         if e['round']==1:
