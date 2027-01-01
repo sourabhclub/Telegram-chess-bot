@@ -1,0 +1,270 @@
+"""Offline tests. Never use the developer's configured database or bot."""
+import hashlib
+import hmac
+import json
+import os
+import tempfile
+import time
+import unittest
+import uuid
+from urllib.parse import urlencode
+from unittest.mock import patch
+
+import chess
+import flask_socketio
+from game_outbox import GameOutbox
+
+tmp = tempfile.TemporaryDirectory()
+with patch.dict(os.environ, DATABASE_URL='', RENDER_EXTERNAL_URL='', TELEGRAM_BOT_TOKEN='',
+                CHESS_DB=tmp.name+'/test.sqlite3', ARENA_JOURNAL=tmp.name+'/journal.sqlite3'), \
+     patch.object(flask_socketio.SocketIO, 'start_background_task'):
+    import server as s
+    import bot
+    import server_telegram as webhook
+
+
+class Reliability(unittest.TestCase):
+    def setUp(self):
+        s.GAMES.clear()
+        s.WAITING.clear()
+        for gid, snap in list(s.OUTBOX.pending.items()):
+            s.OUTBOX.acknowledge(gid, snap)
+        with s.db_connect() as c:
+            c.execute('DELETE FROM active_games')
+        self.worker = patch.object(s.socketio, 'start_background_task')
+        self.worker.start()
+        self.addCleanup(self.worker.stop)
+
+    def client(self, token, resume=''):
+        c = s.socketio.test_client(s.app)
+        self.addCleanup(lambda: c.disconnect() if c.is_connected() else None)
+        c.emit('register_player', dict(player_token=token, protocol=10, resume_game_id=resume))
+        return c
+
+    def match(self):
+        self.white, self.black = str(uuid.uuid4()), str(uuid.uuid4())
+        self.a, self.b = self.client(self.white), self.client(self.black)
+        self.a.emit('find_match', dict(control='5+0', side='white'))
+        self.b.emit('find_match', dict(control='5+0', side='black'))
+        self.gid, self.game = s.game_for_player(self.white)
+        self.assertEqual(self.game['white_token'], self.white)
+        return self.game
+
+    def test_journal_replay_and_inflight_supersession(self):
+        path = tmp.name+'/replay.sqlite3'
+        q = GameOutbox(path)
+        q.put('a', {'revision':1})
+        q.step(lambda gid, state: q.put(gid, {'revision':2}))
+        q.db.close()
+        q = GameOutbox(path)
+        self.assertEqual(q.pending['a']['revision'], 2)
+        q.step(lambda *args: None)
+        self.assertFalse(q.pending)
+        q.db.close()
+
+    def test_failed_write_does_not_block_other_games(self):
+        q = GameOutbox(':memory:')
+        q.put('first', {})
+        q.put('second', {})
+        with self.assertRaises(OSError):
+            q.step(lambda *args: self.fail_write())
+        q.step(lambda gid, state: self.assertEqual(gid,'second'))
+        self.assertEqual(list(q.pending), ['first'])
+        q.db.close()
+
+    def fail_write(self):
+        raise OSError('simulated storage outage')
+
+    def test_legal_move_stale_revision_and_resume(self):
+        g = self.match()
+        self.a.emit('make_move', dict(game_id=self.gid, move='e2e4', revision=0))
+        self.b.emit('make_move', dict(game_id=self.gid, move='e7e5', revision=0))
+        self.assertEqual(s.game_moves(g), ['e4'])
+        self.a.disconnect()
+        c = self.client(self.white, self.gid)
+        restored = next(e['args'][0] for e in c.get_received() if e['name']=='resume_game')
+        self.assertEqual(restored['revision'],1)
+        self.assertEqual(restored['fen'],g['board'].fen())
+
+    def test_retry_rolls_back_ratings_and_replays_once(self):
+        g = self.match()
+        self.a.emit('resign')
+        with patch.object(s,'v6_rate_completed',side_effect=OSError), self.assertRaises(OSError):
+            s.OUTBOX.step(s.persist_pending)
+        self.assertFalse(g['saved'])
+        self.assertIsNone(s.v71_finished_resume(self.white,self.gid))
+        s.OUTBOX.failures.clear()
+        s.GAMES.clear()
+        s.restore_active_games()
+        self.assertEqual(s.GAMES[self.gid]['result'],'0-1')
+        s.OUTBOX.step(s.persist_pending)
+        s.finish_game(self.gid,g,'0-1')
+        self.assertEqual(s.get_player(self.white)['games'],1)
+        with s.db_connect() as c:
+            self.assertEqual(c.execute('SELECT count(*) FROM history WHERE game_id=?',(self.gid,)).fetchone()[0],1)
+            self.assertIsNone(c.execute('SELECT 1 FROM active_games WHERE game_id=?',(self.gid,)).fetchone())
+
+    def test_expired_game_history_is_private(self):
+        g = self.match()
+        self.a.emit('resign')
+        s.OUTBOX.step(s.persist_pending)
+        s.evict_finished(time.monotonic()+s.FINISHED_TTL+1)
+        self.assertNotIn(self.gid,s.GAMES)
+        self.a.emit('resume_saved_match',dict(game_id=self.gid))
+        self.assertIn('resume_game',[e['name'] for e in self.a.get_received()])
+        other = self.client(str(uuid.uuid4()))
+        other.emit('resume_saved_match',dict(game_id=self.gid))
+        self.assertNotIn('resume_game',[e['name'] for e in other.get_received()])
+
+    def test_flag_against_bare_king_draws(self):
+        g = self.match()
+        g.update(board=chess.Board('7k/8/8/8/8/8/4R3/K7 w - - 0 1'),white_time=0)
+        self.a.emit('make_move',dict(game_id=self.gid,move='e2e4',revision=0))
+        self.assertEqual(g['result'],'1/2-1/2')
+
+    def test_bad_row_does_not_hide_next_game(self):
+        with s.db_connect() as c:
+            c.execute("INSERT INTO active_games VALUES ('broken','{',0)")
+        self.match()
+        s.GAMES.clear()
+        with self.assertLogs(s.app.logger, level='ERROR'):
+            s.restore_active_games()
+        self.assertIn(self.gid,s.GAMES)
+        self.assertNotIn('broken',s.GAMES)
+        self.assertIsNone(s.GAMES[self.gid]['started'])
+        s.resume_game_clock(s.GAMES[self.gid])
+        self.assertNotIn('_resume_by',s.GAMES[self.gid])
+
+    def test_declined_draw_clears_snapshot(self):
+        self.match()
+        self.a.emit('draw_offer')
+        self.b.emit('draw_response',{'accept':False})
+        self.assertIsNone(s.OUTBOX.pending[self.gid]['draw_offer'])
+
+    def test_cancelled_match_not_resurrected(self):
+        self.match()
+        self.a.emit('make_move',dict(game_id=self.gid,move='e2e4',revision=0))
+        self.b.emit('cancel_game',dict(game_id=self.gid))
+        s.OUTBOX.step(s.persist_pending)
+        s.restore_active_games()
+        self.assertNotIn(self.gid,s.GAMES)
+
+    def test_telegram_signature_expiry_and_session_digest(self):
+        def signed(age):
+            fields={'user':json.dumps({'id':42,'first_name':'Test'}),'auth_date':str(int(time.time()-age))}
+            key=hmac.digest(b'WebAppData',b'test-token','sha256')
+            fields['hash']=hmac.new(key,'\n'.join(f'{k}={v}' for k,v in sorted(fields.items())).encode(),hashlib.sha256).hexdigest()
+            return urlencode(fields)
+        with patch.dict(os.environ,TELEGRAM_BOT_TOKEN='test-token'):
+            client=s.app.test_client()
+            for bad in [signed(3700), signed(0)+'&user=bad']:
+                self.assertEqual(client.post('/telegram/auth',json={'initData':bad}).status_code,401)
+            response=client.post('/telegram/auth',json={'initData':signed(0)})
+            token=response.json['player_token']
+        with s.db_connect() as c:
+            self.assertIsNone(c.execute('SELECT 1 FROM telegram_sessions WHERE session_token=?',(token,)).fetchone())
+        with s.app.test_request_context(headers={'Authorization':'Bearer '+token}):
+            self.assertEqual(s.telegram_auth_token(),'tg:42')
+        s.V76_AUTH_CACHE.clear()
+        self.assertIn('session_ready',[e['name'] for e in self.client(token).get_received()])
+
+    def test_session_migration_and_expiry(self):
+        with s.db_connect() as c:
+            c.execute('DELETE FROM arena_migrations WHERE version=1')
+            for key, expires in [('old',0),('live',time.time()+60)]:
+                c.execute('INSERT INTO telegram_sessions VALUES (?,?,?)',(key,'tg:1',expires))
+        s.maintain_sessions()
+        with s.db_connect() as c:
+            rows=c.execute("SELECT session_token FROM telegram_sessions WHERE player_token='tg:1'").fetchall()
+        self.assertEqual([row[0] for row in rows],[s.session_digest('live')])
+
+    def test_inline_ownership_and_duplicate_delivery(self):
+        gid=s.create_telegram_invite_for_user(93,anonymous_inline=True)
+        self.assertFalse(bot.remember_card(gid,'inline',94,'S'))
+        self.assertTrue(bot.remember_card(gid,'inline',93,'S'))
+        self.assertFalse(bot.remember_card(gid,'inline',93,'S'))
+        self.assertIn(gid,[r['invite_id'] for r in bot.pending_cards()])
+
+    def test_webhook_rejects_unsigned_request(self):
+        with patch.object(webhook,'WEBHOOK_SECRET','a'*32):
+            self.assertEqual(s.app.test_client().post('/telegram/webhook',json={'update_id':1}).status_code,403)
+
+    def test_swiss_avoids_greedy_repeat(self):
+        from arena_tournaments import swiss_pairs
+        seen={frozenset('cd')}
+        pairs=swiss_pairs(list('abcd'),seen)
+        self.assertEqual(len(pairs),2)
+        self.assertTrue(all(frozenset(pair) not in seen for pair in pairs))
+
+    def test_challenge_photo_fallback_reuses_invite(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+        message=SimpleNamespace(reply_photo=AsyncMock(side_effect=bot.BadRequest('image unavailable')),
+                                reply_text=AsyncMock())
+        user=SimpleNamespace(id=80,username=None,first_name='Player',last_name='')
+        asyncio.run(bot.send_challenge(SimpleNamespace(effective_user=user,effective_message=message),'Caption'))
+        self.assertIs(message.reply_photo.await_args.kwargs['reply_markup'],
+                      message.reply_text.await_args.kwargs['reply_markup'])
+
+    def test_checkmate_and_pgn(self):
+        g=self.match()
+        for i,move in enumerate(['f2f3','e7e5','g2g4','d8h4']):
+            (self.a,self.b)[i%2].emit('make_move',dict(game_id=self.gid,move=move,revision=i))
+        self.assertEqual(g['result'],'0-1')
+        self.assertEqual(s.game_moves(g)[-1],'Qh4#')
+        s.OUTBOX.step(s.persist_pending)
+        self.assertEqual(s.v71_finished_resume(self.white,self.gid)['moves'],s.game_moves(g))
+
+    def test_threefold_repetition(self):
+        g=self.match()
+        for i,move in enumerate(['g1f3','g8f6','f3g1','f6g8']*2):
+            (self.a,self.b)[i%2].emit('make_move',dict(game_id=self.gid,move=move,revision=i))
+        self.assertEqual(g['result'],'1/2-1/2')
+        self.assertEqual(g['termination'],'Threefold repetition')
+
+    def test_inline_challenge_ready_reconnect_and_replay(self):
+        invite=s.create_telegram_invite_for_user(101,anonymous_inline=True)
+        def telegram_client(uid):
+            token='ts:'+s.secrets.token_urlsafe(32)
+            s.ensure_telegram_player(uid)
+            with s.db_connect() as c:
+                c.execute('INSERT INTO telegram_sessions VALUES (?,?,?)',
+                          (s.session_digest(token),'tg:'+str(uid),time.time()+600))
+            return self.client(token)
+        owner=telegram_client(101)
+        guest=telegram_client(102)
+        def action(c, name):
+            return c.emit('challenge_action',dict(invite_id=invite,action=name,control='5+0'),callback=True)
+        self.assertEqual(action(owner,'settings')['status'],200)
+        self.assertEqual(action(guest,'settings')['status'],409)
+        self.assertEqual(action(owner,'ready')['status'],200)
+        self.assertEqual(action(guest,'ready')['status'],200)
+        gid=s.invite_row(invite)['game_id']
+        self.assertIn(gid,s.GAMES)
+        guest.disconnect()
+        guest=telegram_client(102)
+        guest.emit('join_private_invite',dict(invite_id=invite))
+        self.assertIn('resume_game',[e['name'] for e in guest.get_received()])
+        self.assertEqual(len(s.GAMES),1)
+        guest.emit('resign')
+        s.OUTBOX.step(s.persist_pending)
+        self.assertEqual(s.invite_row(invite)['status'],'finished')
+        s.GAMES.clear()
+        s.restore_private_games()
+        self.assertNotIn(gid,s.GAMES)
+        owner.emit('join_private_invite',dict(invite_id=invite))
+        self.assertIn('v77_link_replay',[e['name'] for e in owner.get_received()])
+
+    def test_restart_grace_and_timer_expiry(self):
+        g=self.match()
+        g.update(started=None,_resume_by=time.monotonic()-1,white_time=0)
+        s.timer_tick(time.monotonic()+30)
+        self.assertEqual(g['result'],'0-1')
+        self.assertEqual(g['termination'],'Time expired')
+
+    def test_timer_draw_matches_move_handler(self):
+        g=self.match()
+        g.update(board=chess.Board('7k/8/8/8/8/8/4R3/K7 w - - 0 1'),white_time=0)
+        s.timer_tick(time.monotonic()+30)
+        self.assertEqual(g['result'],'1/2-1/2')

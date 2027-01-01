@@ -84,7 +84,9 @@ async def _initialize_bot() -> None:
     started = time.monotonic()
     initialized = False
     running = False
-    for attempt in range(6):
+    attempt = 0
+    while True:
+        attempt += 1
         try:
             if bot_application is None:
                 bot_application = build_application()
@@ -107,9 +109,9 @@ async def _initialize_bot() -> None:
             return
         except Exception as exc:
             bot_start_error = "initialization_failed"
-            logger.warning("Telegram startup attempt %s failed (%s)", attempt + 1, type(exc).__name__)
+            logger.warning("Telegram startup attempt %s failed (%s)", attempt, type(exc).__name__)
             transient = isinstance(exc, (NetworkError, RetryAfter, OSError, asyncio.TimeoutError))
-            if not transient or attempt == 5:
+            if not transient:
                 break
             # Keep a healthy running app if webhook registration alone failed.
             # A partly initialized app is rebuilt only after best-effort cleanup.
@@ -122,7 +124,7 @@ async def _initialize_bot() -> None:
                     logger.warning("Telegram startup cleanup deferred")
                 bot_application = None
                 initialized = False
-            delay = min(30, 2 ** (attempt + 1))
+            delay = min(60, 2 ** min(attempt, 6))
             if isinstance(exc, RetryAfter):
                 retry = exc.retry_after
                 delay = max(delay, retry.total_seconds() if hasattr(retry, "total_seconds") else float(retry))
@@ -239,7 +241,7 @@ def telegram_diagnostics():
         return jsonify({"status": "error", "error": "diagnostics_failed"}), 500
 
 
-def main() -> None:
+def start_telegram() -> None:
     if _valid_configuration():
         thread = threading.Thread(target=_run_bot_loop, name="telegram-async-loop", daemon=True)
         thread.start()
@@ -251,6 +253,8 @@ def main() -> None:
     else:
         logger.error("Telegram bot not initialized; chess web server will still start.")
 
+def main() -> None:
+    start_telegram()
     port = int(os.environ.get("PORT", "5000"))
     logger.info("Starting Chess Arena Flask/Socket.IO server on port %s", port)
     socketio.run(app, host="0.0.0.0", port=port, allow_unsafe_werkzeug=True)

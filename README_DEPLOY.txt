@@ -1,15 +1,13 @@
-CHESS ARENA — TELEGRAM PRIVATE GAME UPDATE
+CHESS ARENA — COMBINED WEB SERVICE
 
-UPLOAD THESE FILES TO THE ROOT OF THE EXISTING GITHUB REPOSITORY:
-1. index.html              (replace existing)
-2. server.py               (replace existing)
-3. server_telegram.py      (replace existing)
-4. bot.py                  (replace existing)
-5. requirements.txt        (replace existing)
-6. chess_preview.png       (new file; upload to repository root)
-
-RENDER START COMMAND (KEEP AS-IS):
-python server_telegram.py
+Use the complete repository including local engine files and Python modules.
+Install requirements.txt. Use the Procfile web command with PORT set.
+Use one threaded worker, no preloading, and one instance. Game sessions and
+Telegram workers are process-local. Do not run polling alongside webhooks.
+Set DATABASE_URL to PostgreSQL. ARENA_JOURNAL optionally selects a private,
+writable SQLite file for uncommitted snapshots. Local replay survives process
+restarts only while that disk survives. Monitor /health and /telegram/status.
+Fair play requires Node with the bundled engine or ARENA_STOCKFISH_PATH.
 
 KEEP EXISTING RENDER ENVIRONMENT VARIABLES:
 - TELEGRAM_BOT_TOKEN
@@ -25,16 +23,14 @@ The preview image is referenced from the public GitHub raw URL:
 https://raw.githubusercontent.com/sourabhclub/Telegram-chess-bot/main/chess_preview.png
 If the repository uses a branch other than main, update that branch segment in bot.py.
 
-DATABASE / PERSISTENCE:
-Telegram invitations, private-game state and private-game chat are stored in SQLite using CHESS_DB (default chess_data.sqlite3). Keep the existing persistent Render disk/database path. If the service uses an ephemeral filesystem, data can be lost on restart/redeploy; use a persistent disk and point CHESS_DB to it.
+RECOVERY
+After a restart the clock resumes when a player returns or after five minutes.
+Session digests migrate on startup. Expired sessions are deleted hourly.
+Finished games remain available for rematches for 30 minutes, then history
+and private replay links provide access. Arena automatically draws on the
+third occurrence of a position. Bot history is optional and device-local.
 
-WHAT CHANGED:
-- Private game cards now use a chess preview image and unique invite deep links.
-- Create New Game and Invite Friends both create/share a unique private invitation.
-- The settings setter's username/avatar is shown inside the invitation screen after settings are saved.
-- Telegram WebApp photo_url is saved as the Telegram profile avatar when supplied in signed initData.
-- Private-game chat messages include sender avatar and username.
-- Existing website profile namespace and regular matchmaking are retained.
-
-VALIDATION:
-Python syntax compilation was run for server.py, server_telegram.py and bot.py. A live Render/Telegram end-to-end test was not possible here. After deployment, test with two Telegram accounts: create an invitation, share it, save settings once, confirm Ready on both accounts, play moves, close/reopen the link, and open it from a third account to verify spectator access and chat.
+MANUAL CHECK
+Verify with two Telegram accounts that both Ready confirmations start one
+game, the inline card updates, and reopening the link restores the match.
+Use a third account to check spectator access and chat.
