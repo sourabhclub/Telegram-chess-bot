@@ -1,3 +1,4 @@
+import math
 import os
 import sys
 import json
@@ -339,7 +340,7 @@ def secure_event(event):
             # Isolate expensive reads and registration from gameplay events.
             if event.startswith(('v77_','v84_','v10_','v103_','arena_staff')) or event in ('register_player', 'get_history', 'get_history_game',
                          'get_public_games', 'get_current_games', 'get_profile',
-                         'watch_game', 'join_private_invite', 'start_private_invite', 'v6_profile_stats', 'v6_social_get', 'v6_social_action', 'v6_friend_challenge', 'v6_share_game', 'v7_invite_create', 'v71_profile', 'v71_owner_dashboard', 'v76_fairplay', 'v71_analysis_used', 'v71_card_link'):
+                         'watch_game', 'join_private_invite', 'start_private_invite', 'v6_profile_stats', 'v6_social_get', 'v6_social_action', 'v6_friend_challenge', 'v6_share_game', 'v7_invite_create', 'v71_profile', 'v71_owner_dashboard', 'v76_fairplay', 'v71_analysis_used', 'v71_card_link', 'arena_review', 'arena_appearance'):
                 if not SOCKET_READ_SLOTS.acquire(blocking=False):
                     abuse_notice('socket_read_capacity')
                     if event == 'register_player':
@@ -750,6 +751,9 @@ def arena_staff(data):
 def init_db():
     with db_connect() as conn:
         staff_schema(conn)
+        conn.execute("CREATE TABLE IF NOT EXISTS arena_shared_review (game_id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL, total INTEGER NOT NULL, progress INTEGER NOT NULL DEFAULT 0, records TEXT NOT NULL DEFAULT '[]', updated DOUBLE PRECISION NOT NULL, revision INTEGER NOT NULL DEFAULT 0)")
+        conn.execute("CREATE TABLE IF NOT EXISTS arena_review_claim (game_id TEXT PRIMARY KEY, lease TEXT NOT NULL)")
+        conn.execute("CREATE TABLE IF NOT EXISTS arena_appearance (token TEXT PRIMARY KEY, board TEXT NOT NULL, pieces TEXT NOT NULL)")
         if USE_POSTGRES:
             # Inspect existing objects once and skip no-op DDL that can still take locks.
             existing_columns = {}
@@ -4013,6 +4017,106 @@ def v84_tournament(data):
     return {'ok':True,'event':vT_view(e,token,owner)}
 
 socketio.start_background_task(vT_worker)
+
+
+@secure_event('arena_appearance')
+def arena_appearance(data):
+    token=SID_TOKENS.get(request.sid)
+    if not token or not token.startswith('tg:'): return {'ok':False,'message':'Account required'}
+    with db_connect() as conn:
+        if data.get('action')=='save':
+            b,p=data.get('board'),data.get('pieces')
+            if b not in ('emerald','classic','walnut','ivory','marble') or p not in ('maestro','cburnett','merida','staunty'): return {'ok':False,'message':'Invalid appearance'}
+            conn.execute('INSERT INTO arena_appearance(token,board,pieces) VALUES(?,?,?) ON CONFLICT(token) DO UPDATE SET board=excluded.board,pieces=excluded.pieces',(token,b,p))
+        row=conn.execute('SELECT board,pieces FROM arena_appearance WHERE token=?',(token,)).fetchone()
+        return {'ok':True,'appearance':dict(row) if row else None}
+
+def arena_review_score(raw, board):
+    """Validate a bounded white-relative score and a legal principal variation."""
+    if not isinstance(raw,list) or len(raw)!=4: raise ValueError()
+    kind,value,depth,pv=raw
+    if kind not in ('cp','mate','winner') or type(value)!=int or abs(value)>20000 or type(depth)!=int or not 0<=depth<=100: raise ValueError()
+    if kind=='winner' and (not board.is_checkmate() or value!=(1 if not board.turn else -1)): raise ValueError()
+    if kind=='mate' and not 0<abs(value)<=600: raise ValueError()
+    if not isinstance(pv,list) or len(pv)>8: raise ValueError()
+    copy=board.copy(stack=False)
+    for u in pv:
+        if not isinstance(u,str) or len(u)>5: raise ValueError()
+        m=chess.Move.from_uci(u)
+        if m not in copy.legal_moves: raise ValueError()
+        copy.push(m)
+
+@secure_event('arena_review')
+def arena_review(data):
+    token=SID_TOKENS.get(request.sid)
+    gid=data.get('game_id'); action=data.get('action')
+    if not isinstance(gid,str) or not gid or action not in ('read','status','start','publish','pause'): return {'ok':False,'message':'Invalid review request'}
+    if action in ('start','publish') and game_for_player(token)[0]:return {'ok':False,'message':'Finish your active match before reviewing'}
+    now=time.time()
+    with db_connect() as conn:
+        h=conn.execute('SELECT * FROM history WHERE game_id=? ORDER BY id DESC LIMIT 1',(gid,)).fetchone()
+        if not h or h['result'] not in ('1-0','0-1','1/2-1/2'): return {'ok':False,'message':'Completed game required'}
+        participant=token in (h['white_token'],h['black_token'])
+        r=conn.execute('SELECT * FROM arena_shared_review WHERE game_id=?',(gid,)).fetchone()
+        claim=conn.execute('SELECT lease FROM arena_review_claim WHERE game_id=?',(gid,)).fetchone()
+        lease=None
+        if action=='start' and participant:
+            if r and r['progress']<100 and claim and r['owner']==token and secrets.compare_digest(claim['lease'],str(data.get('lease') or '')) and r['updated']>=now-120:
+                lease=claim['lease']
+            elif not r or (r['progress']<100 and (r['updated']<now-120 or not claim)):
+                game=chess.pgn.read_game(StringIO(h['pgn'] or ''))
+                total=sum(1 for _ in game.mainline_moves()) if game and not game.errors else 0
+                if not 0<total<=600: return {'ok':False,'message':'Unsupported game length'}
+                name=(h['white_name'] if token==h['white_token'] else h['black_name']) or 'Player'
+                fresh=secrets.token_urlsafe(24)
+                if not r:
+                    cur=conn.execute('INSERT INTO arena_shared_review(game_id,owner,name,total,updated) VALUES(?,?,?,?,?) ON CONFLICT(game_id) DO NOTHING',(gid,token,name,total,now))
+                else:
+                    cur=conn.execute("UPDATE arena_shared_review SET owner=?,name=?,total=?,progress=0,records='[]',updated=?,revision=revision+1 WHERE game_id=? AND revision=? AND progress<100",(token,name,total,now,gid,r['revision']))
+                if cur.rowcount==1:
+                    conn.execute('INSERT INTO arena_review_claim(game_id,lease) VALUES(?,?) ON CONFLICT(game_id) DO UPDATE SET lease=excluded.lease',(gid,fresh))
+                    lease=fresh
+                r=conn.execute('SELECT * FROM arena_shared_review WHERE game_id=?',(gid,)).fetchone()
+        if not r:return {'ok':True,'exists':False,'can_start':participant}
+        if action in ('publish','pause'):
+            if not claim or r['owner']!=token or not participant or r['progress']==100 or r['updated']<now-120 or not secrets.compare_digest(claim['lease'],str(data.get('lease') or '')):
+                return {'ok':False,'message':'Review lease expired or read only'}
+            if action=='pause':
+                cur=conn.execute('UPDATE arena_shared_review SET updated=?,revision=revision+1 WHERE game_id=? AND revision=? AND progress<100',(now-121,gid,r['revision']))
+                return {'ok':cur.rowcount==1}
+            try:
+                batch=json.loads(data.get('batch','[]')); offset=data.get('offset'); progress=data.get('progress')
+                if type(offset)!=int or type(progress)!=int or not 0<=progress<=100 or not isinstance(batch,list) or len(batch)>12: raise ValueError()
+                records=json.loads(r['records']); game=chess.pgn.read_game(StringIO(h['pgn'])); board=game.board(); moves=list(game.mainline_moves())
+                if offset<0 or offset>len(records) or offset+len(batch)>r['total']: raise ValueError()
+                for i,m in enumerate(moves):
+                    if offset<=i<offset+len(batch):
+                        v=batch[i-offset]
+                        if not isinstance(v,list) or len(v)!=10 or v[0]!=m.uci() or v[1] not in ('Brilliant','Great','Best','Excellent','Good','Inaccuracy','Mistake','Missed Win','Blunder','Book'): raise ValueError()
+                        if any(type(x) not in (int,float) or not math.isfinite(x) for x in v[2:5]) or abs(v[2])>20000 or not 0<=v[3]<=20000 or not 0<=v[4]<=1: raise ValueError()
+                        if not isinstance(v[5],str) or type(v[6])!=int or not 0<=v[6]<=100 or type(v[7])!=bool or v[7]!=(board.legal_moves.count()==1): raise ValueError()
+                        if v[5] and chess.Move.from_uci(v[5]) not in board.legal_moves: raise ValueError()
+                        arena_review_score(v[8],board)
+                        after=board.copy(stack=False);after.push(m);arena_review_score(v[9],after)
+                    board.push(m)
+                records[offset:offset+len(batch)]=batch
+                if progress==100 and (len(records)!=r['total'] or any(len(v)!=10 for v in records)): raise ValueError()
+                if progress<100 and progress>80*len(records)/r['total']+20: raise ValueError()
+                cur=conn.execute('UPDATE arena_shared_review SET records=?,progress=?,updated=?,revision=revision+1 WHERE game_id=? AND owner=? AND revision=? AND progress<100',(json.dumps(records,separators=(',',':')),max(r['progress'],progress),now,gid,token,r['revision']))
+                if cur.rowcount!=1: return {'ok':False,'message':'Review changed; retry'}
+            except (ValueError,TypeError,KeyError,IndexError,AttributeError): return {'ok':False,'message':'Invalid review data'}
+            return {'ok':True}
+        paused=r['progress']<100 and (r['updated']<now-120 or not claim and not lease)
+        response={'ok':True,'exists':True,'can_start':participant,'lease':lease,'name':r['name'],'total':r['total'],'progress':r['progress'],'paused':paused,'revision':r['revision']}
+        if action=='status':
+            if r['progress']==100:
+                records=json.loads(r['records'])
+                response['counts']={label:[sum(v[1]==label for v in records[c::2]) for c in (0,1)] for label in ('Brilliant','Best','Good','Blunder')}
+        elif action=='read' and data.get('revision')==r['revision']:
+            response['unchanged']=True
+        else:response['records']=json.loads(r['records'])
+        return response
+
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', '5000'))

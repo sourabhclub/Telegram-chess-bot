@@ -7,6 +7,7 @@ from html import escape
 import logging
 import asyncio
 import json
+import math
 import re
 import time
 import os
@@ -437,8 +438,29 @@ def v77_card_fields(row):
         score, outcome = {"1-0": ("1 — 0", "White wins"), "0-1": ("0 — 1", "Black wins"), "1/2-1/2": ("½ — ½", "Draw")}[result]
         caption += "<b>" + score + "</b> · " + outcome + "\n\n"
     caption += premium_control(row)
+    if row.get('review_revision') is not None:
+        progress=int(row.get('review_progress') or 0)
+        name=bold_name(row.get('review_name'))
+        if progress<100:
+            paused=time.time()-float(row.get('review_updated') or 0)>120
+            caption += '\n\n'+name+(' · analysis paused' if paused else ' is analysing the game…')+' · '+str(progress)+'%'
+        else:
+            records=json.loads(row.get('review_records') or '[]')
+            caption += '\n\n<b>Game Review · White / Black</b>\n'
+            def stats(color):
+                a=[v for v in records[color::2] if not v[7]]
+                if not a:return '—'
+                factors=[math.exp(-max(0,min(1,v[4]))*5.2) for v in a]
+                mean=sum(factors)/len(factors)
+                geo=math.exp(sum(math.log(max(.01,x)) for x in factors)/len(factors))
+                return f'{100*(.55*mean+.45*geo):.1f}%'
+            caption += 'Accuracy  '+stats(0)+' / '+stats(1)+'\n'
+            for label in ('Brilliant','Great','Best','Excellent','Good','Inaccuracy','Mistake','Missed Win','Blunder'):
+                counts=[sum(v[1]==label for v in records[c::2]) for c in (0,1)]
+                caption += label+'  '+str(counts[0])+' / '+str(counts[1])+'\n'
+            caption += '<i>Player-device engine report · '+name+'</i>'
     return caption, InlineKeyboardMarkup([
-        [InlineKeyboardButton("▶ Review Game", url=card_link(invite_id))],
+        [InlineKeyboardButton("▶ Watch Analysis" if row.get("review_revision") is not None and row.get("review_progress",0)<100 else "▶ Game Review", url=card_link(invite_id,"review"))],
         [InlineKeyboardButton("Copy PGN", url=card_link(invite_id, "pgn")),
          InlineKeyboardButton("♛ Sourabh Coach", url=card_link(invite_id, "coach"))],
     ])
@@ -449,16 +471,18 @@ PENDING_CARDS_SQL = """SELECT a.invite_id,a.inline_id,a.animated,a.stage,i.statu
   po.username AS owner_name,po.rating AS owner_rating,
   pp.username AS opponent_name,pp.rating AS opponent_rating,
   h.white_name,h.black_name,h.result,h.white_rating,h.black_rating,
-  h.control AS history_control,h.rated AS history_rated,COALESCE(a_g.state_json,g.state_json) AS live_state
+  r.revision AS review_revision,r.progress AS review_progress,r.name AS review_name,r.records AS review_records,r.updated AS review_updated, h.control AS history_control,h.rated AS history_rated,COALESCE(a_g.state_json,g.state_json) AS live_state
   FROM arena_v77_inline a JOIN telegram_invites i ON i.invite_id=a.invite_id
   LEFT JOIN players po ON po.token=i.owner_token
   LEFT JOIN players pp ON pp.token=i.opponent_token
   LEFT JOIN history h ON h.game_id=i.game_id
+   LEFT JOIN arena_shared_review r ON r.game_id=i.game_id
   LEFT JOIN private_game_state g ON g.game_id=i.game_id
   LEFT JOIN active_games a_g ON a_g.game_id=i.game_id
   WHERE a.stage NOT IN ('unavailable','expired')
     AND (a.stage='new'
-      OR (i.status IN ('started','finished','cancelled') AND a.stage<>i.status)
+      OR (i.status IN ('started','cancelled') AND a.stage<>i.status)
+       OR (i.status='finished' AND a.stage<>CASE WHEN r.revision IS NULL THEN 'finished' ELSE 'review:' || CAST(r.revision AS TEXT) || CASE WHEN r.progress<100 AND r.updated<? THEN ':paused' ELSE '' END END)
       OR (i.status='waiting' AND a.stage='waiting' AND i.settings_json IS NOT NULL)
       OR (i.status='waiting' AND i.created<?))
   ORDER BY a.updated LIMIT ?"""
@@ -468,7 +492,7 @@ def pending_cards():
     from server import db_connect
     with db_connect() as conn:
         return [dict(r) for r in conn.execute(
-            PENDING_CARDS_SQL, (time.time()-86400, CARD_BATCH_SIZE)).fetchall()]
+            PENDING_CARDS_SQL, (time.time()-120, time.time()-86400, CARD_BATCH_SIZE)).fetchall()]
 
 
 def mark_card(row, stage, media):
@@ -500,6 +524,15 @@ async def edit_card(bot, row):
     if target == "finished" and row.get("result") not in RESULT_CODES:
         return row["stage"], bool(row["animated"])  # Wait for durable history.
     caption, keyboard = v77_card_fields(row)
+    if target=='finished' and row.get('review_revision') is not None:
+        stage='review:'+str(row['review_revision'])+(':paused' if row['review_progress']<100 and time.time()-row['review_updated']>120 else '')
+        args=dict(inline_message_id=row['inline_id'],reply_markup=keyboard,parse_mode='HTML')
+        try:
+            if row['animated']: await bot.edit_message_caption(caption=caption,**args)
+            else: await bot.edit_message_text(text=caption,**args)
+        except BadRequest as exc:
+            if not not_changed(exc): raise
+        return stage,bool(row['animated'])
     args = dict(inline_message_id=row["inline_id"], reply_markup=keyboard)
     media = bool(row["animated"])
     # Before settings: brand/challenge artwork. After settings: waiting artwork.
