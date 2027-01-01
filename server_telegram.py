@@ -43,6 +43,8 @@ logger.info("Private invitation backend API loaded: %s", callable(create_telegra
 WEBHOOK_SECRET = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "").strip()
 PUBLIC_BASE_URL = os.environ.get("RENDER_EXTERNAL_URL", "").rstrip("/")
 WEBHOOK_PATH = "/telegram/webhook"
+GATEWAY = os.getenv('TELEGRAM_GATEWAY_URL','').rstrip('/')
+EDGE_SECRET = os.getenv('EDGE_SECRET','')
 
 bot_loop = asyncio.new_event_loop()
 bot_application = None
@@ -63,6 +65,11 @@ def _run_bot_loop() -> None:
 
 
 def _valid_configuration() -> bool:
+    if GATEWAY and (not re.fullmatch(r'https://[A-Za-z0-9.-]+',GATEWAY)
+                    or not re.fullmatch(r'[A-Za-z0-9_-]{32,256}',EDGE_SECRET)
+                    or len({EDGE_SECRET,WEBHOOK_SECRET,os.getenv('INVITE_KEY')}) != 3 or len(os.getenv('INVITE_KEY',''))<32):
+        logger.error('Invalid Telegram gateway URL or secrets')
+        return False
     if not BOT_TOKEN:
         logger.error("Missing TELEGRAM_BOT_TOKEN environment variable.")
         return False
@@ -97,8 +104,8 @@ async def _initialize_bot() -> None:
                 await bot_application.start()
                 running = True
             await bot_application.bot.set_webhook(
-                url=PUBLIC_BASE_URL + WEBHOOK_PATH,
-                secret_token=WEBHOOK_SECRET,
+                url=(GATEWAY or PUBLIC_BASE_URL) + WEBHOOK_PATH,
+                secret_token=EDGE_SECRET if GATEWAY else WEBHOOK_SECRET,
                 allowed_updates=Update.ALL_TYPES,
                 drop_pending_updates=False,
             )
