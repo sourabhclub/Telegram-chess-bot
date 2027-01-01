@@ -72,7 +72,10 @@ with sync_playwright() as pw:
     page.goto(BASE+'index.html')
     page.evaluate("""() => {
       v9Prefs('emerald','maestro');privateInviteId='abcdefghijklmnop';challengeClosed=false;privateInviteState=null;
-      privateInviteRender({invite_id:privateInviteId,status:'waiting',role:'player',can_join:true,settings_locked:false});
+      const invite={invite_id:privateInviteId,status:'waiting',role:'player',can_join:true,settings_locked:false};
+      privateInviteRender({...invite,can_configure:false});
+      if($('privateInviteSettings').style.display!=='none')throw Error('Guest can see settings');
+      privateInviteRender({...invite,is_owner:true,can_configure:true});
     }""")
     for width in (320,390,768):
         page.set_viewport_size({'width':width,'height':720})

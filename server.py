@@ -3402,7 +3402,8 @@ def gateway_sync():
     try:
         inline_gateway.verify(body.get('ticket'))
         with db_connect() as conn:
-            inline_gateway.materialize(conn, body.get('ticket'), body['inline_id'])
+            inline_gateway.materialize(conn, body.get('ticket'), body['inline_id'],
+                                       legacy_proof=body.get('legacy_proof'))
     except inline_gateway.ExpiredTicket:
         return jsonify(ok=False),410
     except TimeoutError:
@@ -3445,7 +3446,7 @@ def telegram_auth():
                     ticket = body.get('gateway_ticket')
                     if ticket:
                         try:
-                            signed_id, _ = inline_gateway.verify(ticket)
+                            signed_id, _, _ = inline_gateway.verify(ticket)
                             if signed_id == invite_id:
                                 inline_gateway.materialize(conn,ticket)
                         except (ValueError,inline_gateway.ExpiredTicket):
@@ -3453,7 +3454,9 @@ def telegram_auth():
                             pass
                     invite = invite_row(invite_id, conn)
                     if invite and invite.get('status') != 'cancelled' and not v7_invite_expired(invite):
-                        invite, claimed = _claim_invite_in_transaction(conn, invite, token)
+                        # A gateway preview cannot reserve the opponent seat.
+                        if not (invite.get('inline_sender_token') or '').startswith(('gw:', 'g2:')):
+                            invite, claimed = _claim_invite_in_transaction(conn, invite, token)
                         view = _invite_view(invite, token, conn)
                     else:
                         invite_error = 'invitation_not_found_or_expired'
@@ -3564,7 +3567,10 @@ def _claim_invite_in_transaction(conn, invite, token):
 
 def _invite_view(invite, token, conn):
     anonymous = bool(invite.get('inline_sender_token') and not invite.get('settings_json'))
-    is_owner = not anonymous and token == invite['owner_token']
+    sender = invite.get('inline_sender_token') or ''
+    gateway = sender.startswith(('g2:', 'gw:'))
+    creator = gateway and sender == inline_gateway.creator_marker(invite['invite_id'], token)
+    is_owner = creator if anonymous else token == invite['owner_token']
     is_opponent = token == invite.get('opponent_token')
     settings = json.loads(invite['settings_json']) if invite.get('settings_json') else None
     # The UI needs only the display name; avoid loading or invalidating a full player profile.
@@ -3586,6 +3592,7 @@ def _invite_view(invite, token, conn):
             'owner_username': None if anonymous else owner_name,
             'owner_rating': None if anonymous else owner_rating,
             'is_owner': is_owner, 'is_opponent': is_opponent, 'can_join': can_join, 'settings_locked': bool(settings),
+            'can_configure': not settings and (not gateway or creator),
             'settings': settings, 'settings_setter': setter_profile, 'owner_ready': bool(invite['owner_ready']),
             'opponent_ready': bool(invite['opponent_ready']), 'opponent_joined': bool(invite.get('opponent_token')),
             'game_id': invite.get('game_id'), 'expires_at': float(invite['created'])+86400 if invite['status']=='waiting' else None}
@@ -3613,10 +3620,12 @@ def _challenge_response(invite_id, action, settings=None, socket_token=None, soc
             if action == 'settings':
                 fast = conn.execute(
                     "UPDATE telegram_invites SET owner_token=?,settings_json=?,settings_setter=?,opponent_token=NULL,owner_ready=1,opponent_ready=0 "
-                    "WHERE invite_id=? AND inline_sender_token IS NOT NULL AND settings_json IS NULL AND status='waiting' AND created>=? "
+                    "WHERE invite_id=? AND (substr(inline_sender_token,1,3)='tg:' OR inline_sender_token=?) "
+                    "AND settings_json IS NULL AND status='waiting' AND created>=? "
                     "RETURNING *, (SELECT username FROM players WHERE token=?) AS setter_username, "
                     "(SELECT username FROM players WHERE token=?) AS owner_username, (SELECT rating FROM players WHERE token=?) AS owner_rating",
-                    (token,json.dumps(settings),token,invite_id,time.time()-86400,token,token,token)).fetchone()
+                    (token,json.dumps(settings),token,invite_id,inline_gateway.creator_marker(invite_id,token),
+                     time.time()-86400,token,token,token)).fetchone()
             if action == 'settings' and fast is None:
                 fast = conn.execute(
                     "UPDATE telegram_invites SET settings_json=?,settings_setter=? WHERE invite_id=? "
@@ -3650,6 +3659,9 @@ def _challenge_response(invite_id, action, settings=None, socket_token=None, soc
                 invite = invite_row(invite_id, conn)
                 if not invite or invite.get('status') == 'cancelled' or v7_invite_expired(invite):
                     return jsonify({'error': 'invitation_not_found_or_expired'}), 404
+                if (action == 'settings' and not invite.get('settings_json')
+                        and (invite.get('inline_sender_token') or '').startswith(('g2:', 'gw:'))):
+                    return jsonify({'error': 'creator_required'}), 403
                 # Opening or configuring a challenge must not reserve its seat.
                 if action == 'ready' and invite.get('settings_json'):
                     invite, changed = _claim_invite_in_transaction(conn, invite, token)

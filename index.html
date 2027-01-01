@@ -2927,7 +2927,7 @@ let gatewayTicket="";
 let privateInviteId=v805Params.get('invite')||'',v805CardMode=v805Params.get('card')||'',v805CoachIntent=null,v805ReplaySeen='';
 if(!/^[A-Za-z0-9_-]{16}$/.test(privateInviteId)){privateInviteId='';v805CardMode=''}
 try{const start=window.Telegram?.WebApp?.initDataUnsafe?.start_param;
- const gw=typeof start==='string'&&/^gw_([A-Za-z0-9_-]{16})_[0-9]{10}_[A-Za-z0-9_-]{22}$/.exec(start);
+ const gw=typeof start==='string'&&(/^g2_([A-Za-z0-9_-]{16})_[0-9]{10}_[A-Za-z0-9_-]{22}_[A-Za-z0-9_-]{22}$/.exec(start)||/^gw_([A-Za-z0-9_-]{16})_[0-9]{10}_[A-Za-z0-9_-]{22}$/.exec(start));
  if(gw&&!privateInviteId){privateInviteId=gw[1];gatewayTicket=start}
  const m=typeof start==='string'&&/^(invite|pgn|coach|review)_([A-Za-z0-9_-]{16})$/.exec(start);
  if(!privateInviteId&&m){privateInviteId=m[2];v805CardMode=m[1]}
@@ -2988,7 +2988,7 @@ function privateInviteRender(d){
  if(setterBox){const labelText=d.settings_locked&&d.settings_setter?(d.settings_setter.username||'Player')+' confirmed the settings':'';if(setterBox.textContent!==labelText)setterBox.textContent=labelText;setterBox.style.display=labelText?'block':'none'}
  if(d.role==='spectator'){settings.style.display='none';locked.style.display='block';locked.textContent='Both player seats are taken. You can watch when the match starts.';ready.style.display='none';status.textContent='Spectator access';return}
  const opponentJoined=d.is_opponent||d.opponent_joined;
- if(!d.settings_locked){settings.style.display='block';locked.style.display='none';ready.style.display='none';status.textContent='Select a color to confirm.';}
+ if(!d.settings_locked){settings.style.display=d.can_configure===false?'none':'block';locked.style.display='none';ready.style.display='none';status.textContent=d.can_configure===false?'Waiting for the challenger to choose settings…':'Select a color to confirm.';}
  else{settings.style.display='none';locked.style.display='block';locked.textContent='Confirmed: '+d.settings.control+' · '+(d.settings.rated?'Rated':'Casual')+' · '+d.settings.side+(d.settings.series>1?' · Best of '+d.settings.series:'')+'.';ready.style.display='block';const mine=d.is_owner?d.owner_ready:d.opponent_ready;ready.textContent=mine?'✓ Ready':'Ready to Play';ready.disabled=challengeBusy||mine;status.textContent=d.owner_ready&&d.opponent_ready?'Both players ready · Starting match…':mine?(opponentJoined?'Opponent joined · Waiting for their Ready…':'Ready confirmed. Waiting for opponent…'):opponentJoined?'Both players joined. Confirm when ready.':d.can_join?'Confirm Ready to claim the open seat.':'Waiting for an opponent to join.';maybeStartChallenge(d)}
 }
 function challengeError(e){

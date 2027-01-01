@@ -426,8 +426,14 @@ class Reliability(unittest.TestCase):
             with patch.object(s,'_telegram_user_from_init_data',return_value={'id':882}):
                 launch=client.post('/telegram/auth',json={'invite_id':gid,'gateway_ticket':ticket})
                 self.assertEqual(launch.json['invite_state']['invite_id'],gid)
+            self.assertFalse(launch.json['invite_state']['can_configure'])
+            self.assertEqual(sync(sig),200)
+            proof=s.inline_gateway.creator_marker(gid,'tg:882')[3:]
+            body=json.dumps(dict(ticket=ticket,inline_id='telegram-message',legacy_proof=proof)).encode()
+            sig=base64.urlsafe_b64encode(hmac.digest(b'x'*32,b'sync/'+body,'sha256')).decode().rstrip('=')
             self.assertEqual(sync(sig),200)
             self.assertEqual(sync(sig),200)
+            self.assertEqual(s.invite_row(gid)['inline_sender_token'],'g2:'+proof)
             with s.db_connect() as c:
                 self.assertEqual(c.execute('SELECT COUNT(*) FROM arena_v77_inline WHERE invite_id=?',(gid,)).fetchone()[0],1)
         self.assertEqual(sync(sig),410)
@@ -477,3 +483,52 @@ class Reliability(unittest.TestCase):
                 self.assertFalse(webhook._valid_configuration())
             with patch.object(webhook,'GATEWAY',''):
                 self.assertTrue(webhook._valid_configuration())
+
+    @patch.dict(os.environ,INVITE_KEY='x'*32)
+    @patch('time.time',return_value=1700000001)
+    def test_gateway_creator_only_and_concurrent_opponents(self, now):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        ticket='g2_SUQJhXZqQGWJ_-EP_1700000000_DmkM2hqr4h0Z-jYbS41zrw_8MvBhqClNKEV9rrfSiXPOw'
+        gid=ticket[3:19]
+        with self.assertRaises(ValueError):
+            s.inline_gateway.verify(ticket[:-22]+s.inline_gateway.creator_marker(gid,'tg:883')[3:])
+
+        def launch(uid):
+            with patch.object(s,'_telegram_user_from_init_data',return_value={'id':uid}):
+                return s.app.test_client().post('/telegram/auth',json={
+                    'gateway_ticket':ticket,'invite_id':gid,'sender_id':882}).json
+
+        def request(user,action):
+            return s.app.test_client().post('/telegram/invites/'+gid+'/'+action,
+                headers={'Authorization':'Bearer '+user['player_token']},
+                json={'control':'5+0','side':'white','owner_token':'tg:882'})
+
+        guest=launch(883)
+        self.assertFalse(guest['invite_state']['can_configure'])
+        self.assertIsNone(guest['invite_state']['owner_username'])
+        self.assertEqual(request(guest,'settings').status_code,403)
+        attacker=self.client(guest['player_token'])
+        forged=dict(invite_id=gid,action='settings',control='1+0',sender_id=882)
+        self.assertEqual(attacker.emit('challenge_action',forged,callback=True)['status'],403)
+        self.assertEqual(self.client(str(uuid.uuid4())).emit('challenge_action',forged,callback=True)['status'],403)
+        self.assertIsNone(s.invite_row(gid)['settings_json'])
+        owner=launch(882)
+        self.assertTrue(owner['invite_state']['can_configure'])
+        self.assertEqual(request(owner,'settings').status_code,200)
+        with s.db_connect() as conn:
+            s.inline_gateway.materialize(conn,ticket,'late-card')
+        second=launch(884)
+        self.assertIsNone(s.invite_row(gid)['opponent_token'])
+        barrier=Barrier(2)
+        def join(user):
+            barrier.wait(timeout=5)
+            return request(user,'ready').status_code
+        with ThreadPoolExecutor(2) as pool:
+            results=list(pool.map(join,[guest,second]))
+        self.assertCountEqual(results,[200,403])
+        row=s.invite_row(gid)
+        self.assertEqual(row['owner_token'],'tg:882')
+        self.assertEqual(row['settings_setter'],'tg:882')
+        self.assertEqual(row['opponent_token'],['tg:883','tg:884'][results.index(200)])
+        self.assertTrue(row['owner_ready'] and row['opponent_ready'])
