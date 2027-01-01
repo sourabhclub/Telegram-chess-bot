@@ -155,7 +155,7 @@ class Reliability(unittest.TestCase):
             key=hmac.digest(b'WebAppData',b'test-token','sha256')
             fields['hash']=hmac.new(key,'\n'.join(f'{k}={v}' for k,v in sorted(fields.items())).encode(),hashlib.sha256).hexdigest()
             return urlencode(fields)
-        with patch.dict(os.environ,TELEGRAM_BOT_TOKEN='test-token'):
+        with patch.dict(os.environ,TELEGRAM_BOT_TOKEN='test-token',ARENA_DIGEST_ONLY='1'):
             client=s.app.test_client()
             for bad in [signed(3700), signed(0)+'&user=bad']:
                 self.assertEqual(client.post('/telegram/auth',json={'initData':bad}).status_code,401)
@@ -170,13 +170,12 @@ class Reliability(unittest.TestCase):
 
     def test_session_migration_and_expiry(self):
         with s.db_connect() as c:
-            c.execute('DELETE FROM arena_migrations WHERE version=1')
             for key, expires in [('old',0),('live',time.time()+60)]:
                 c.execute('INSERT INTO telegram_sessions VALUES (?,?,?)',(key,'tg:1',expires))
         s.maintain_sessions()
         with s.db_connect() as c:
             rows=c.execute("SELECT session_token FROM telegram_sessions WHERE player_token='tg:1'").fetchall()
-        self.assertEqual([row[0] for row in rows],[s.session_digest('live')])
+        self.assertEqual([row[0] for row in rows],['live'])
 
     def test_inline_ownership_and_duplicate_delivery(self):
         gid=s.create_telegram_invite_for_user(93,anonymous_inline=True)
@@ -256,9 +255,20 @@ class Reliability(unittest.TestCase):
         owner.emit('join_private_invite',dict(invite_id=invite))
         self.assertIn('v77_link_replay',[e['name'] for e in owner.get_received()])
 
-    def test_restart_grace_and_timer_expiry(self):
+    def test_restart_pauses_until_player_rejoins(self):
         g=self.match()
-        g.update(started=None,_resume_by=time.monotonic()-1,white_time=0)
+        self.a.disconnect()
+        self.b.disconnect()
+        s.GAMES.clear()
+        s.restore_active_games()
+        g=s.GAMES[self.gid]
+        with patch('server.time.monotonic',return_value=time.monotonic()+3600):
+            s.timer_tick(time.monotonic()+30)
+        self.assertIsNone(g['started'])
+        self.assertIsNone(g['result'])
+        self.client(self.white,self.gid)
+        self.assertIsNotNone(g['started'])
+        g['white_time']=0
         s.timer_tick(time.monotonic()+30)
         self.assertEqual(g['result'],'0-1')
         self.assertEqual(g['termination'],'Time expired')
@@ -268,3 +278,108 @@ class Reliability(unittest.TestCase):
         g.update(board=chess.Board('7k/8/8/8/8/8/4R3/K7 w - - 0 1'),white_time=0)
         s.timer_tick(time.monotonic()+30)
         self.assertEqual(g['result'],'1/2-1/2')
+
+    def test_rollback_and_mixed_session_formats(self):
+        with patch.dict(os.environ, ARENA_DIGEST_ONLY='0'):
+            raw='ts:'+s.secrets.token_urlsafe(32)
+            self.assertEqual(s.session_storage_key(raw),raw)
+        digest_token='ts:'+s.secrets.token_urlsafe(32)
+        s.ensure_telegram_player(120)
+        with s.db_connect() as c:
+            for key in (raw,s.session_digest(digest_token)):
+                c.execute('INSERT INTO telegram_sessions VALUES (?,?,?)',(key,'tg:120',time.time()+300))
+        s.maintain_sessions()
+        with s.db_connect() as c:
+            self.assertEqual(c.execute('SELECT player_token FROM telegram_sessions WHERE session_token=?',(raw,)).fetchone()[0],'tg:120')
+        for token in (raw,digest_token):
+            with s.app.test_request_context(headers={'Authorization':'Bearer '+token}):
+                self.assertEqual(s.telegram_auth_token(),'tg:120')
+            client=self.client(token)
+            self.assertIn('session_ready',[e['name'] for e in client.get_received()])
+            client.disconnect()
+
+    def test_malformed_journal_isolation(self):
+        path=tmp.name+'/badrows.sqlite3'
+        q=GameOutbox(path)
+        for gid,value in [('bad','{'),('bad2','[]'),('bad3','{"revision":"x"}')]:
+            q.db.execute('INSERT INTO pending VALUES(?,?)',(gid,value))
+        q.put('ok',{'revision':2})
+        q.db.close()
+        q=GameOutbox(path)
+        self.assertEqual(list(q.pending),['ok'])
+        self.assertEqual(q.status()['quarantined'],3)
+        self.assertEqual(q.db.execute('SELECT count(*) FROM quarantine').fetchone()[0],3)
+        q.db.close()
+
+    def test_hot_game_yields_after_inflight_replacement(self):
+        q=GameOutbox()
+        for gid in ('hot','other','third'):
+            q.put(gid,{'revision':1})
+        served=[]
+        def persist(gid,snapshot):
+            served.append(gid)
+            if gid=='hot':
+                q.put(gid,{'revision':snapshot['revision']+1})
+        for _ in range(4):
+            q.step(persist)
+        self.assertEqual(served,['hot','other','third','hot'])
+
+    def test_older_journal_cannot_overwrite_newer_position(self):
+        game=self.match()
+        old=s.active_game_snapshot(game)
+        self.a.emit('make_move',dict(game_id=self.gid,move='e2e4',revision=0))
+        s.OUTBOX.step(s.persist_pending)
+        s.OUTBOX.put(self.gid,old)
+        s.GAMES.clear()
+        s.restore_active_games()
+        self.assertEqual(s.game_moves(s.GAMES[self.gid]),['e4'])
+        self.assertNotIn(self.gid,s.OUTBOX.pending)
+
+    def test_bad_candidate_falls_back_to_database(self):
+        game=self.match()
+        candidate=dict(s.active_game_snapshot(game),moves=['e2e6'],revision=1)
+        s.OUTBOX.put(self.gid,candidate)
+        s.GAMES.clear()
+        s.restore_active_games()
+        self.assertEqual(s.game_moves(s.GAMES[self.gid]),[])
+        self.assertNotIn(self.gid,s.OUTBOX.pending)
+
+    def test_newer_journal_can_recover_takeback(self):
+        game=self.match()
+        old=s.active_game_snapshot(game)
+        self.a.emit('make_move',dict(game_id=self.gid,move='e2e4',revision=0))
+        s.OUTBOX.step(s.persist_pending)
+        s.OUTBOX.put(self.gid,dict(old,revision=2,state_seq=2))
+        s.GAMES.clear()
+        s.restore_active_games()
+        self.assertEqual(s.GAMES[self.gid]['revision'],2)
+        self.assertEqual(s.game_moves(s.GAMES[self.gid]),[])
+
+    def test_failed_remote_write_keeps_board_and_result_unpublished(self):
+        game=self.match()
+        self.a.get_received()
+        with patch.object(s,'USE_POSTGRES',True), patch.object(s,'db_connect',side_effect=OSError), patch.object(s,'persist_game_snapshot',side_effect=OSError):
+            self.a.emit('make_move',dict(game_id=self.gid,move='e2e4',revision=0))
+            self.a.emit('resign')
+        self.assertEqual(game['revision'],0)
+        self.assertFalse(game.get('result'))
+        self.assertNotIn('_saving',game)
+        self.assertFalse({'game_state','game_finished','action_confirmed'} & {e['name'] for e in self.a.get_received()})
+
+    def test_remote_write_releases_lock_and_hides_uncommitted_move(self):
+        import threading
+        game=self.match()
+        observed=[]
+        def slow_write(gid,snapshot):
+            def reader():
+                with s.STATE_LOCK:
+                    observed.append((s.GAMES[gid]['revision'],snapshot['revision']))
+            thread=threading.Thread(target=reader)
+            thread.start()
+            thread.join(timeout=1)
+            if thread.is_alive():
+                raise AssertionError('Other matches blocked by database write')
+        with patch.object(s,'USE_POSTGRES',True), patch.object(s,'persist_game_snapshot',side_effect=slow_write), patch.object(s,'db_connect',side_effect=OSError):
+            self.a.emit('make_move',dict(game_id=self.gid,move='e2e4',revision=0))
+        self.assertEqual(observed,[(0,1)])
+        self.assertEqual(game['revision'],1)

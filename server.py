@@ -1,4 +1,5 @@
 import math
+import copy
 import os
 import sys
 import json
@@ -356,7 +357,13 @@ def secure_event(event):
                     return fn(*args)
                 finally:
                     SOCKET_READ_SLOTS.release()
-            return fn(*args)
+            try:
+                return fn(*args)
+            except GameWriteError as exc:
+                message = str(exc)
+                emit('error_message' if event == 'make_move' else 'action_error',
+                     {'action': event, 'message': message})
+                return {'ok': False, 'message': message}
         socketio.on(event)(guarded)
         return guarded
     return decorate
@@ -407,8 +414,9 @@ def parse_control(control):
 
 DATABASE_URL = os.environ.get('DATABASE_URL', '').strip()
 DB_PATH = os.environ.get('CHESS_DB', 'chess_data.sqlite3')
-OUTBOX = GameOutbox(os.environ.get("ARENA_JOURNAL", DB_PATH + ".outbox.sqlite3"))
 USE_POSTGRES = bool(DATABASE_URL)
+# PostgreSQL is the journal. Only finalization retries need in-process scheduling.
+OUTBOX = GameOutbox(None if USE_POSTGRES else os.environ.get("ARENA_JOURNAL", DB_PATH + ".outbox.sqlite3"))
 # Render's ordinary filesystem is ephemeral. Never silently fall back to a local
 # SQLite file in production: that makes player ratings/history appear to reset
 # after a service restart or redeploy. Local development may still use SQLite.
@@ -472,7 +480,7 @@ def _checkout_pg():
 
 
 @contextmanager
-def db_connect():
+def db_connect(*, pipeline=False):
     if not USE_POSTGRES:
         conn = sqlite3.connect(DB_PATH, timeout=15)
         conn.row_factory = sqlite3.Row
@@ -491,10 +499,13 @@ def db_connect():
         try:
             # Transaction-local settings work with direct and transaction-pooled PostgreSQL.
             # Do not change DATABASE_URL, SSL settings or persistent server configuration.
-            raw.execute("SELECT set_config('statement_timeout','30000',true), "
-                        "set_config('lock_timeout','5000',true)")
-            yield PostgresConnection(raw)
-            raw.commit()
+            # Snapshot statements have no intermediate results. Pipeline the
+            # transaction so a normal move need not wait for each SQL command.
+            with (raw.pipeline() if pipeline else nullcontext()):
+                raw.execute("SELECT set_config('statement_timeout','30000',true), "
+                            "set_config('lock_timeout','5000',true)")
+                yield PostgresConnection(raw)
+                raw.commit()
             reusable = True
         except BaseException:
             try:
@@ -941,16 +952,16 @@ def session_digest(raw):
 
 
 def maintain_sessions():
+    # Additive only. Old processes and rollback builds still query the raw key.
     with db_connect() as conn:
-        conn.execute('CREATE TABLE IF NOT EXISTS arena_migrations (version INTEGER PRIMARY KEY)')
-        migrated = conn.execute('INSERT INTO arena_migrations(version) VALUES(1) ON CONFLICT(version) DO NOTHING')
-        conn.execute('DELETE FROM telegram_sessions WHERE expires<=?', (time.time(),))
-        if migrated.rowcount != 1:
-            return
         conn.execute('CREATE INDEX IF NOT EXISTS telegram_session_expiry ON telegram_sessions(expires)')
-        for row in conn.execute("SELECT session_token FROM telegram_sessions WHERE session_token NOT LIKE ?", ('sha256:%',)).fetchall():
-            raw = row['session_token']
-            conn.execute('UPDATE telegram_sessions SET session_token=? WHERE session_token=?', (session_digest(raw), raw))
+        conn.execute('DELETE FROM telegram_sessions WHERE expires<=?', (time.time(),))
+
+
+def session_storage_key(raw):
+    # Keep the existing key format during the rollback window. The digest-only
+    # cutover is opt-in after all readers support both formats.
+    return session_digest(raw) if os.getenv('ARENA_DIGEST_ONLY') == '1' else raw
 
 
 def telegram_auth_token(conn=None):
@@ -961,8 +972,8 @@ def telegram_auth_token(conn=None):
     if conn is None:
         with db_connect() as connection:
             return telegram_auth_token(connection)
-    row = conn.execute('SELECT player_token FROM telegram_sessions WHERE session_token=? AND expires>?',
-                       (session_digest(raw), time.time())).fetchone()
+    row = conn.execute('SELECT player_token FROM telegram_sessions WHERE session_token IN (?,?) AND expires>?',
+                       (session_digest(raw), raw, time.time())).fetchone()
     return row['player_token'] if row else ''
 
 
@@ -982,6 +993,7 @@ def active_game_snapshot(game):
     board = game['board']
     return {
         'moves': [move.uci() for move in board.move_stack],
+        'state_seq': game.get('state_seq', 0),
         'fen': board.fen(),
         'white_token': game['white_token'],
         'black_token': game['black_token'],
@@ -1006,42 +1018,46 @@ def active_game_snapshot(game):
 
 
 def persist_game_snapshot(game_id, snapshot, connection=None, create=False):
-    """Persist a captured state, optionally inside a caller-owned transaction."""
-    with (db_connect() if connection is None else nullcontext(connection)) as conn:
-        if create:
+    """Store both views atomically. A cancelled game cannot be recreated by an update."""
+    encoded, now = json.dumps(snapshot), time.time()
+    invite_id = snapshot.get('private_invite_id')
+    if create:
+        with (db_connect() if connection is None else nullcontext(connection)) as conn:
             conn.execute('INSERT INTO active_games(game_id,state_json,updated) VALUES(?,?,?)',
-                         (game_id, json.dumps(snapshot), time.time()))
-        else:
-            # UPDATE cannot resurrect an active row deleted by cancellation.
-            conn.execute('UPDATE active_games SET state_json=?,updated=? WHERE game_id=?',
-                         (json.dumps(snapshot), time.time(), game_id))
-        invite_id = snapshot.get('private_invite_id')
-        if invite_id:
-            private_payload = {
-                'fen': snapshot['fen'],
-                'moves': snapshot['moves'],
-                'white_token': snapshot['white_token'],
-                'black_token': snapshot['black_token'],
-                'white_time': snapshot['white_time'],
-                'black_time': snapshot['black_time'],
-                'increment': snapshot['increment'],
-                'control': snapshot['control'],
-                'rated': snapshot['rated'],
-                'created_at': snapshot['created_at'],
-                'result': snapshot['result'],
-                'started': snapshot['started'],
-                'draw_offer': snapshot['draw_offer'],
-                'saved': snapshot['saved'],
-                'chat': snapshot['chat'],
-                'v7_series': snapshot.get('v7_series'),
-                'revision': snapshot.get('revision', len(snapshot['moves'])), 'move_clocks': snapshot.get('move_clocks', []), 'fairplay_times': snapshot.get('fairplay_times', []),
-            }
-            if create:
+                         (game_id, encoded, now))
+            if invite_id:
                 conn.execute('INSERT INTO private_game_state(game_id,invite_id,state_json,updated) VALUES(?,?,?,?)',
-                             (game_id, invite_id, json.dumps(private_payload), time.time()))
-            else:
-                conn.execute('UPDATE private_game_state SET state_json=?,updated=? WHERE game_id=? AND invite_id=?',
-                             (json.dumps(private_payload), time.time(), game_id, invite_id))
+                             (game_id, invite_id, encoded, now))
+        return
+
+    params = (encoded, now, game_id)
+    sql = 'UPDATE active_games SET state_json=?,updated=? WHERE game_id=?'
+    if USE_POSTGRES:
+        # state_seq also orders same-ply draws, chat, and resignation. Only an
+        # identical write can be repeated after a lost commit acknowledgement.
+        sql += """ AND ((COALESCE((state_json::jsonb->>'state_seq')::bigint,0)=?
+                  AND COALESCE((state_json::jsonb->>'revision')::bigint,0)<=?
+                  AND state_json::jsonb->>'result' IS NULL) OR state_json=?)"""
+        params += (snapshot['state_seq']-1, snapshot['revision'], encoded)
+        if invite_id:
+            sql = 'WITH changed AS (' + sql + """ RETURNING game_id,state_json,updated)
+                INSERT INTO private_game_state(game_id,invite_id,state_json,updated)
+                SELECT game_id,?,state_json,updated FROM changed
+                ON CONFLICT(game_id) DO UPDATE SET state_json=excluded.state_json,updated=excluded.updated"""
+            params += (invite_id,)
+        with (db_connect(pipeline=True) if connection is None else nullcontext(connection)) as conn:
+            cursor = conn.execute(sql, params)
+        if cursor.rowcount != 1:
+            raise RuntimeError('Game changed or no longer active')
+        return
+
+    sql += """ AND COALESCE(json_extract(state_json,'$.revision'),0)<=?
+              AND COALESCE(json_extract(state_json,'$.state_seq'),0)<=?"""
+    params += (snapshot['revision'], snapshot.get('state_seq',0))
+    with (db_connect() if connection is None else nullcontext(connection)) as conn:
+        if conn.execute(sql, params).rowcount and invite_id:
+            conn.execute('UPDATE private_game_state SET state_json=?,updated=? WHERE game_id=? AND invite_id=?',
+                         (encoded, now, game_id, invite_id))
 
 
 def persist_pending(game_id, snapshot):
@@ -1091,12 +1107,53 @@ def restore_active_games():
         raise RuntimeError('Active game restoration failed') from None
 
 
+def valid_pending(candidate, stored):
+    """Only promote a newer, replayable snapshot for the same two players."""
+    try:
+        if any(candidate[k] != stored[k] for k in ('white_token', 'black_token')):
+            return False
+        if stored.get('result') or candidate.get('saved') or candidate.get('result') not in (None,'1-0','0-1','1/2-1/2'):
+            return False
+        moves = candidate['moves']
+        if not isinstance(moves, list) or candidate['revision'] < len(moves):
+            return False
+        old = stored.get('revision', len(stored.get('moves', [])))
+        if candidate.get('state_seq',0) < stored.get('state_seq',0):
+            return False
+        if candidate['revision'] < old:
+            return False
+        if candidate['revision'] == old:
+            if moves != stored.get('moves', []):
+                return False
+            if candidate.get('state_seq',0) <= stored.get('state_seq',0) and not candidate.get('result'):
+                return False
+        board = chess.Board()
+        for uci in moves:
+            board.push_uci(uci)
+        if candidate.get('private_invite_id') != stored.get('private_invite_id') and 'private_invite_id' in stored:
+            return False
+        return (candidate['fen'] == board.fen() and isinstance(candidate.get('chat'),list)
+                and isinstance(candidate.get('fairplay_times',[]),list)
+                and isinstance(candidate.get('move_clocks',[]),list)
+                and all(isinstance(pair,list) and len(pair)==2 for pair in candidate.get('move_clocks',[]))
+                and type(candidate['increment']) is int and type(candidate.get('state_seq',0)) is int
+                and all(math.isfinite(candidate[k]) and candidate[k] >= 0 for k in ('white_time','black_time')))
+    except (TypeError, KeyError, AttributeError, ValueError, OverflowError):
+        return False
+
+
 def restore_rows(rows, chats, private=False):
     for row in rows:
         if row['game_id'] in GAMES:
             continue
         try:
-            data = OUTBOX.pending.get(row['game_id']) or json.loads(row['state_json'])
+            data = json.loads(row['state_json'])
+            candidate = OUTBOX.pending.get(row['game_id'])
+            if candidate is not None and not USE_POSTGRES:
+                if not valid_pending(candidate, data):
+                    OUTBOX.quarantine(row['game_id'])
+                else:
+                    data = candidate
             if not all(isinstance(data.get(k), str) and data[k] for k in ('white_token','black_token')):
                 raise ValueError('Missing players')
             if data.get('result') not in (None,'1-0','0-1','1/2-1/2'):
@@ -1105,7 +1162,7 @@ def restore_rows(rows, chats, private=False):
             for uci in data.get('moves', []):
                 board.push_uci(uci)
             game = {
-                'board': board, 'white_token': data['white_token'], 'black_token': data['black_token'],
+                'state_seq': int(data.get('state_seq',0)), 'board': board, 'white_token': data['white_token'], 'black_token': data['black_token'],
                 'white_time': float(data.get('white_time', 0)), 'black_time': float(data.get('black_time', 0)),
                 'increment': int(data.get('increment', 0)), 'started': None,
                 'created_at': data.get('created_at', time.time()), 'control': data.get('control', '10+0'),
@@ -1125,8 +1182,11 @@ def restore_rows(rows, chats, private=False):
                 game['termination'] = data['termination']
             if not game.get('result') and board.is_game_over():
                 game['result'] = board.result()
-            if not game.get('result'):
-                game['_resume_by'] = time.monotonic() + 300
+            if private and USE_POSTGRES:
+                # Repair legacy private games with no primary active_games row.
+                with db_connect() as conn:
+                    conn.execute('INSERT INTO active_games(game_id,state_json,updated) VALUES(?,?,?) ON CONFLICT(game_id) DO NOTHING',
+                                 (row['game_id'], json.dumps(active_game_snapshot(game)), time.time()))
             if game.get('result') and not game.get('saved'):
                 game['_finish_queued'] = True
                 queue_snapshot(row['game_id'], active_game_snapshot(game))
@@ -1182,15 +1242,6 @@ def initialize_storage():
     app.logger.warning('Chess Arena storage ready in %.3fs', time.monotonic() - started)
 
 
-initialize_storage()
-# Drop stale journal entries only when cancellation or completion is confirmed.
-for _gid, _snapshot in list(OUTBOX.pending.items()):
-    if _gid not in GAMES:
-        with db_connect() as _conn:
-            if not _conn.execute('SELECT 1 FROM active_games WHERE game_id=?', (_gid,)).fetchone():
-                OUTBOX.acknowledge(_gid, _snapshot)
-
-
 def get_player(token):
     # Player identity/rating changes infrequently; cache avoids two PostgreSQL
     # connections and SELECTs on every move-state broadcast.
@@ -1230,10 +1281,9 @@ def game_for_player(token, active_only=True):
 
 def resume_game_clock(game):
     # Startup restores the last saved clocks, paused during server downtime.
-    # Resume on player rejoin or after the five-minute restart grace period.
+    # Only an authenticated participant rejoining can restart a restored clock.
     if not game.get('result') and not game['board'].is_game_over() and game.get('started') is None:
         game['started'] = time.monotonic()
-        game.pop('_resume_by', None)
         game['_fairplay_skip_next_time']=True
 
 
@@ -1344,9 +1394,70 @@ def make_pgn(game):
     return pgn_game.accept(exporter)
 
 
+class GameWriteError(Exception):
+    pass
+
+
+def require_available(game):
+    if game and game.get('_saving'):
+        raise GameWriteError('Match update in progress. Please retry.')
+
+
+def staged_game(game, *, position=False):
+    """Keep the last committed position visible to readers during a Neon write."""
+    require_available(game)
+    staged = dict(game)
+    if position:
+        staged['board'] = game['board'].copy()
+        staged['move_clocks'] = list(game.get('move_clocks', []))
+        staged['fairplay_times'] = list(game.get('fairplay_times', []))
+    return staged
+
+
+def commit_game(game_id, staged):
+    """Called under STATE_LOCK. Serialize writes per match, never across matches."""
+    live = GAMES[game_id]
+    require_available(live)
+    staged['state_seq'] = live.get('state_seq', 0) + 1
+    snapshot = active_game_snapshot(staged)
+    if USE_POSTGRES:
+        # Release the single event-handler lock while the candidate is private.
+        # The timer and other mutations skip this match until commit completes.
+        live['_saving'] = True
+        before = time.monotonic()
+        STATE_LOCK.release()
+        try:
+            try:
+                persist_game_snapshot(game_id, snapshot)
+            except Exception:
+                # A transport failure may happen after COMMIT. Confirm the
+                # exact snapshot on a fresh transaction before reporting failure.
+                with db_connect() as conn:
+                    row = conn.execute('SELECT state_json FROM active_games WHERE game_id=?', (game_id,)).fetchone()
+                if not row or row['state_json'] != json.dumps(snapshot):
+                    raise
+        except Exception as exc:
+            app.logger.warning('Game write failed for %s (%s)', game_id, type(exc).__name__)
+            raise GameWriteError('Match update could not be confirmed. Reconnect and retry.') from exc
+        finally:
+            STATE_LOCK.acquire()
+            live.pop('_saving', None)
+        if staged.get('started') is not None and staged['revision'] != live.get('revision',0):
+            # Do not charge the next player for the database round trip.
+            staged['started'] += time.monotonic() - before
+    for key in live.keys() - staged.keys():
+        live.pop(key, None)
+    live.update(staged)
+    if not USE_POSTGRES or snapshot.get('result'):
+        # In PostgreSQL the active row itself survives a lost worker. Startup
+        # requeues terminal rows until history and ratings commit together.
+        queue_snapshot(game_id, snapshot)
+    return live
+
+
 def broadcast_state(game_id, game):
     # Legal nonterminal moves and takebacks share one ordered journal.
-    queue_snapshot(game_id, active_game_snapshot(game))
+    game = commit_game(game_id, game)
     payload = game_payload(game_id, game)
     socketio.emit('game_state', payload, to=game_id)
     arena23_gallery_push(game_id, game, payload)
@@ -1357,13 +1468,15 @@ def finish_game_fast(game_id, game, result):
     if game.get('saved') or game.get('_finish_queued'):
         return
     game['_finish_queued'] = True
+    if game.get('v7_series'):
+        game['v7_series'] = copy.deepcopy(game['v7_series'])
     v7_series_finish(game, result)
     game['result'] = result
     game['started'] = None
     game['draw_offer'] = None
     game.pop('takeback_offer', None)
 
-    queue_snapshot(game_id, active_game_snapshot(game))
+    game = commit_game(game_id, game)
     # Compute the expected rating delta from the already-cached player records.
     # This keeps the result popup immediate; the durable transaction follows in a worker.
     try:
@@ -1474,7 +1587,19 @@ def finish_game(game_id, game, result):
                 socketio.emit('game_finished', payload, to=player_sid)
 
 
+def expire_in_background(game_id, game):
+    with STATE_LOCK:
+        try:
+            if GAMES.get(game_id) is game and not game.get('result') and not game.get('_saving'):
+                expire_clock(game_id, game)
+        except GameWriteError:
+            game['_retry_timeout'] = time.monotonic() + 2
+        finally:
+            game.pop('_expiring', None)
+
+
 def expire_clock(game_id, game):
+    game = staged_game(game)
     white, black = clock_values(game)
     game['white_time'], game['black_time'] = white, black
     winner = not game['board'].turn
@@ -1520,8 +1645,8 @@ def timer_tick(next_expiry_check):
     with STATE_LOCK:
         now = time.monotonic()
         for game_id, game in list(GAMES.items()):
-            if game.get('_resume_by', math.inf) <= now:
-                resume_game_clock(game)
+            if game.get('_saving'):
+                continue
             offer = game.get('takeback_offer')
             if offer and offer['expires'] <= time.time():
                 game.pop('takeback_offer', None)
@@ -1530,7 +1655,11 @@ def timer_tick(next_expiry_check):
                 continue
             white_time, black_time = clock_values(game, now)
             if (white_time if game['board'].turn else black_time) <= 0:
-                expire_clock(game_id, game)
+                if not USE_POSTGRES:
+                    expire_clock(game_id, game)
+                elif not game.get('_expiring') and now >= game.get('_retry_timeout',0):
+                    game['_expiring'] = True
+                    socketio.start_background_task(expire_in_background, game_id, game)
     return next_expiry_check
 
 
@@ -1773,7 +1902,7 @@ def register_player(data):
                     tg_session = conn.execute(
                         'SELECT s.player_token,s.expires,p.username,p.rating,p.avatar,p.games,p.wins,p.losses,p.draws '
                         'FROM telegram_sessions s JOIN players p ON p.token=s.player_token '
-                        'WHERE s.session_token=? AND s.expires>?', (session_digest(token), time.time())).fetchone()
+                        'WHERE s.session_token IN (?,?) AND s.expires>?', (session_digest(token), token, time.time())).fetchone()
         if tg_session:
             token = tg_session['player_token']
             expires = float(tg_session['expires'])
@@ -1963,6 +2092,8 @@ def make_move(data):
         if not v10_revision_valid(data, game.get('revision', len(board.move_stack)), sid in SID_V10_REVISION):
             emit('error_message', {'message': 'Position changed. Reconnect to the current position.'})
             return
+        game = staged_game(game, position=True)
+        board = game['board']
         if not game.get('rated', True):
             clocks = game.setdefault('move_clocks', [])
             # Existing pre-V7.5 games cannot restore clocks for old moves.
@@ -1980,11 +2111,9 @@ def make_move(data):
         if side == 'white': game['white_time'] += game['increment']
         else: game['black_time'] += game['increment']
         board.push(move)
-        if game.pop('takeback_offer', None):
-            socketio.emit('v75_takeback_state', {'game_id': game_id, 'offer': None, 'message': 'Takeback request cleared by a move.'}, to=game_id)
-        if game.get('draw_offer'):
-            game['draw_offer'] = None
-            socketio.emit('draw_offer_cancelled', {'message': 'Draw offer cleared after a move.'}, to=game_id)
+        cleared_takeback = game.pop('takeback_offer', None)
+        cleared_draw = game.get('draw_offer')
+        game['draw_offer'] = None
         outcome = board.outcome()
         game['started'] = None if outcome else time.monotonic()
         if outcome:
@@ -1994,6 +2123,10 @@ def make_move(data):
             finish_game_fast(game_id, game, '1/2-1/2')
         else:
             broadcast_state(game_id, game)
+        if cleared_takeback:
+            socketio.emit('v75_takeback_state', {'game_id': game_id, 'offer': None, 'message': 'Takeback request cleared by a move.'}, to=game_id)
+        if cleared_draw:
+            socketio.emit('draw_offer_cancelled', {'message': 'Draw offer cleared after a move.'}, to=game_id)
 
 
 def v75_takeback_view(game):
@@ -2015,6 +2148,7 @@ def v75_takeback_request(data):
     game_id = data.get('game_id')
     with STATE_LOCK:
         game = GAMES.get(game_id)
+        require_available(game)
         side = player_color(game, token) if game and token and SESSIONS.get(token)==request.sid else None
         if not side or game.get('result') or game['board'].is_game_over() or game.get('rated', True) or game.get('tournament_id'):
             return v75_takeback_error('v75_takeback_request', 'Takeback is available only in active casual matches.')
@@ -2051,6 +2185,7 @@ def v75_takeback_response(data):
     game_id = data.get('game_id')
     with STATE_LOCK:
         game = GAMES.get(game_id)
+        require_available(game)
         side = player_color(game, token) if token and game and SESSIONS.get(token)==request.sid else None
         if not side or game.get('result') or game['board'].is_game_over() or game.get('rated', True) or game.get('tournament_id'):
             return v75_takeback_error('v75_takeback_response', 'Takeback unavailable.')
@@ -2072,6 +2207,8 @@ def v75_takeback_response(data):
         plies = offer['plies']
         if plies not in (1,2) or len(board.move_stack) < plies or len(clocks) != len(board.move_stack):
             return v75_takeback_error('v75_takeback_response', 'Previous clocks are unavailable.')
+        game = staged_game(game, position=True)
+        board, clocks = game['board'], game['move_clocks']
         white, black = clocks[-plies]
         for _ in range(plies):
             board.pop()
@@ -2081,11 +2218,11 @@ def v75_takeback_response(data):
         game['fairplay_times'] = game.get('fairplay_times', [])[:len(board.move_stack)]
         game['revision'] = revision + 1
         game.pop('takeback_offer', None)
-        if game.get('draw_offer'):
-            game['draw_offer'] = None
-            socketio.emit('draw_offer_cancelled', {'message': 'Draw offer cleared.'}, to=game_id)
-        # Use the same journal as legal moves.
+        cleared_draw = game.get('draw_offer')
+        game['draw_offer'] = None
         broadcast_state(game_id, game)
+        if cleared_draw:
+            socketio.emit('draw_offer_cancelled', {'message': 'Draw offer cleared.'}, to=game_id)
         socketio.emit('v75_takeback_state', {'game_id': game_id, 'offer': None, 'message': 'Takeback accepted.'}, to=game_id)
         return {'ok': True}
 
@@ -2096,6 +2233,7 @@ def cancel_game(data=None):
     with STATE_LOCK:
         token = SID_TOKENS.get(sid)
         game_id, game = game_for_player(token) if token else (None, None)
+        require_available(game)
         if not game or game.get('result'):
             emit('action_error', {'action': 'cancel_game', 'message': 'No active game to cancel.'})
             return
@@ -2145,9 +2283,11 @@ def resign():
     with STATE_LOCK:
         token = SID_TOKENS.get(sid)
         game_id, game = game_for_player(token) if token else (None, None)
+        require_available(game)
         if not game or game.get('result'):
             emit('action_error', {'action': 'resign', 'message': 'No active game to resign.'})
             return
+        game = staged_game(game)
         game['termination'] = 'Resignation'
         finish_game_fast(game_id, game, '0-1' if player_color(game, token) == 'white' else '1-0')
         emit('action_confirmed', {'action': 'resign', 'message': 'You resigned.'})
@@ -2159,14 +2299,14 @@ def draw_offer():
     with STATE_LOCK:
         token = SID_TOKENS.get(sid)
         game_id, game = game_for_player(token) if token else (None, None)
+        require_available(game)
         if not game or game.get('result'):
             emit('action_error', {'action': 'draw_offer', 'message': 'No active game.'})
             return
         if game.get('draw_offer'):
             emit('action_error', {'action': 'draw_offer', 'message': 'A draw offer is already pending.'})
             return
-        game['draw_offer'] = token
-        queue_snapshot(game_id, active_game_snapshot(game))
+        game = commit_game(game_id, dict(game, draw_offer=token))
         opponent = game['black_token'] if token == game['white_token'] else game['white_token']
         opponent_sid = SESSIONS.get(opponent)
         emit('draw_offer_sent', {'message': 'Draw offer sent.'})
@@ -2180,17 +2320,18 @@ def draw_response(data):
     with STATE_LOCK:
         token = SID_TOKENS.get(sid)
         game_id, game = game_for_player(token) if token else (None, None)
+        require_available(game)
         offerer = game.get('draw_offer') if game else None
         if not game or not offerer or offerer == token:
             emit('action_error', {'action': 'draw_response', 'message': 'No opponent draw offer is pending.'})
             return
         if (data or {}).get('accept'):
-            socketio.emit('draw_accepted', {'message': 'Draw accepted.'}, to=game_id)
+            game = staged_game(game)
             game['termination'] = 'Draw agreed'
             finish_game_fast(game_id, game, '1/2-1/2')
+            socketio.emit('draw_accepted', {'message': 'Draw accepted.'}, to=game_id)
         else:
-            game['draw_offer'] = None
-            queue_snapshot(game_id, active_game_snapshot(game))
+            commit_game(game_id, dict(game, draw_offer=None))
             socketio.emit('draw_declined', {'message': 'Draw offer declined.'}, to=game_id)
 
 
@@ -2200,11 +2341,11 @@ def cancel_draw_offer():
     with STATE_LOCK:
         token = SID_TOKENS.get(sid)
         game_id, game = game_for_player(token) if token else (None, None)
+        require_available(game)
         if not game or game.get('draw_offer') != token:
             emit('action_error', {'action': 'cancel_draw_offer', 'message': 'No outgoing draw offer to cancel.'})
             return
-        game['draw_offer'] = None
-        queue_snapshot(game_id, active_game_snapshot(game))
+        commit_game(game_id, dict(game, draw_offer=None))
         socketio.emit('draw_offer_cancelled', {'message': 'Draw offer cancelled.'}, to=game_id)
 
 
@@ -2250,9 +2391,9 @@ def game_chat(data):
             player = get_player(token)
             entry = {'username': player['username'], 'avatar': player.get('avatar', ''), 'message': message,
                      'color': color, 'time': time.time()}
-            game['chat'].append(entry)
-            game['chat'] = game['chat'][-200:]
             private_invite_id = game.get('private_invite_id')
+            if not private_invite_id:
+                commit_game(game_id, dict(game, chat=(game['chat'] + [entry])[-200:]))
 
         # Persist outside STATE_LOCK so a database round-trip cannot block moves,
         # clock updates, reconnects, or other chat events.
@@ -2260,9 +2401,11 @@ def game_chat(data):
             with db_connect() as conn:
                 conn.execute('INSERT INTO private_game_chat(game_id,username,message,color,time,avatar) VALUES(?,?,?,?,?,?)',
                              (game_id, entry['username'], message, entry['color'], entry['time'], entry['avatar']))
-        with STATE_LOCK:
-            if GAMES.get(game_id) is game and not game.get('result'):
-                queue_snapshot(game_id, active_game_snapshot(game))
+            with STATE_LOCK:
+                # Private chat has its own durable table. Keep the list shared
+                # with any staged position update to avoid overwriting messages.
+                game['chat'].append(entry)
+                del game['chat'][:-200]
 
         socketio.emit('chat_message', {**entry, 'game_id': game_id}, to=game_id, skip_sid=sid)
         return {'ok': True, 'message': 'Message delivered.', 'entry': entry}
@@ -2719,8 +2862,6 @@ def disconnect(reason=None):
         # Active games are intentionally retained for same-token reconnection.
 
 
-socketio.start_background_task(timer_worker)
-socketio.start_background_task(persistence_worker)
 
 def v76_fairplay_idle():
     with STATE_LOCK:
@@ -3175,7 +3316,7 @@ def telegram_auth():
         with db_connect() as conn:
             token, player = _upsert_telegram_player(conn, user['id'], user.get('first_name', ''), user.get('photo_url', ''), user.get('last_name', ''), user.get('username', ''))
             conn.execute('INSERT INTO telegram_sessions(session_token,player_token,expires) VALUES(?,?,?)',
-                         (session_digest(session_token), token, session_expires))
+                         (session_storage_key(session_token), token, session_expires))
             if isinstance(invite_id, str) and re.fullmatch(r'[A-Za-z0-9_-]{16}', invite_id) and rate_allowed(('invite-read', token), 45):
                 # An unavailable challenge must not prevent a valid sign-in.
                 conn.execute('SAVEPOINT arena_launch_invite')
@@ -4103,7 +4244,6 @@ def v84_tournament(data):
         except Exception:app.logger.warning('Tournament notification unavailable')
     return {'ok':True,'event':vT_view(e,token,owner)}
 
-socketio.start_background_task(vT_worker)
 
 
 @secure_event('arena_appearance')
@@ -4203,6 +4343,21 @@ def arena_review(data):
             response['unchanged']=True
         else:response['records']=json.loads(r['records'])
         return response
+
+
+# All snapshot, clock and rating helpers must exist before cold-start replay.
+
+initialize_storage()
+# Drop stale journal entries only when cancellation or completion is confirmed.
+for _gid, _snapshot in list(OUTBOX.pending.items()):
+    if _gid not in GAMES:
+        with db_connect() as _conn:
+            if not _conn.execute('SELECT 1 FROM active_games WHERE game_id=?', (_gid,)).fetchone():
+                OUTBOX.acknowledge(_gid, _snapshot)
+
+socketio.start_background_task(timer_worker)
+socketio.start_background_task(persistence_worker)
+socketio.start_background_task(vT_worker)
 
 
 if __name__ == '__main__':
