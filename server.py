@@ -275,7 +275,7 @@ def v76_auth_consume(session_token):
         return entry[1]
     return None
 
-EVENT_LIMITS = {'register_player': 12, 'game_chat': 24, 'set_profile': 8,
+EVENT_LIMITS = {'arena_link_probe': 20, 'register_player': 12, 'game_chat': 24, 'set_profile': 8,
                 'create_lobby_game': 8, 'join_lobby_game': 20, 'get_history': 30,
                 'get_public_games': 30, 'get_history_game': 30, 'get_lobby_games': 60,
                 'join_private_invite': 40, 'start_private_invite': 20, 'challenge_action': 20, 'v10_leaderboard': 12, 'v10_lounge': 12, 'v75_takeback_request': 6, 'v75_takeback_response': 12}
@@ -1673,7 +1673,7 @@ def arena_repeat_registration(data):
         return
     with STATE_LOCK:
         if SID_TOKENS.get(sid)!=current or SESSIONS.get(current)!=sid:return
-        emit('session_ready',{'profile':player_profile,'challenge_action_v1':True,'challenge_push_v72':True,'v71':True,'v75':True})
+        emit('session_ready',{'profile':player_profile,'challenge_action_v1':True,'challenge_push_v72':True,'v71':True,'v75':True,'arena_link_v1':True})
         gid,g=game_for_player(current)
         if gid:
             join_room(gid,sid=sid)
@@ -1681,6 +1681,12 @@ def arena_repeat_registration(data):
             emit('chat_history',list(g.get('chat',[])))
         elif current in WAITING:
             emit('waiting',{'message':'Waiting for an opponent'})
+
+@secure_event('arena_link_probe')
+def arena_link_probe(data):
+    # Authenticated liveness ACK: no database, no game mutation, no room rejoin.
+    return {'ok': True}
+
 
 @secure_event('register_player')
 def register_player(data):
@@ -1748,7 +1754,7 @@ def register_player(data):
         if type(data.get('protocol')) is int and data['protocol'] == 10:
             SID_V10_REVISION.add(sid)
         player_profile['founder'] = v71_is_owner(token)
-        emit('session_ready', {'profile': player_profile, 'challenge_action_v1': True, 'challenge_push_v72': True, 'v71': True, 'v75': True})
+        emit('session_ready', {'profile': player_profile, 'challenge_action_v1': True, 'challenge_push_v72': True, 'v71': True, 'v75': True, 'arena_link_v1': True})
         requested_game_id = (data or {}).get('resume_game_id', '')
         game_id, game = game_for_player(token)
         if game_id:
