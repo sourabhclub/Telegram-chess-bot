@@ -446,7 +446,10 @@ def v77_card_fields(row):
             caption += '\n\n'+name+(' · analysis paused' if paused else ' is analysing the game…')+' · '+str(progress)+'%'
         else:
             records=json.loads(row.get('review_records') or '[]')
-            caption += '\n\n<b>Game Review · White / Black</b>\n'
+            caption += '\n\n<b>Game Review</b>\n<pre>'
+            def review_row(left, label, right):
+                return f'{str(left):>6} {label:^11} {str(right):<6}\n'
+            caption += review_row('White', 'Verdict', 'Black')
             def stats(color):
                 a=[v for v in records[color::2] if not v[7]]
                 if not a:return '—'
@@ -454,11 +457,11 @@ def v77_card_fields(row):
                 mean=sum(factors)/len(factors)
                 geo=math.exp(sum(math.log(max(.01,x)) for x in factors)/len(factors))
                 return f'{100*(.55*mean+.45*geo):.1f}%'
-            caption += 'Accuracy  '+stats(0)+' / '+stats(1)+'\n'
+            caption += review_row(stats(0),'Accuracy',stats(1))
             for label in ('Brilliant','Great','Best','Excellent','Good','Inaccuracy','Mistake','Missed Win','Blunder'):
                 counts=[sum(v[1]==label for v in records[c::2]) for c in (0,1)]
-                caption += label+'  '+str(counts[0])+' / '+str(counts[1])+'\n'
-            caption += '<i>Player-device engine report · '+name+'</i>'
+                caption += review_row(counts[0],label,counts[1])
+            caption += '</pre><i>Analysed by</i> '+name
     return caption, InlineKeyboardMarkup([
         [InlineKeyboardButton("▶ Watch Analysis" if row.get("review_revision") is not None and row.get("review_progress",0)<100 else "▶ Game Review", url=card_link(invite_id,"review"))],
         [InlineKeyboardButton("Copy PGN", url=card_link(invite_id, "pgn")),

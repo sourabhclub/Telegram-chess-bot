@@ -1684,8 +1684,17 @@ def arena_repeat_registration(data):
 
 @secure_event('arena_link_probe')
 def arena_link_probe(data):
-    # Authenticated liveness ACK: no database, no game mutation, no room rejoin.
-    return {'ok': True}
+    # Probe reads only the requesting player's revision. No database or board rebuild.
+    gid = data.get('game_id') if isinstance(data, dict) else None
+    if not isinstance(gid, str) or not gid:
+        return {'ok': True}
+    with STATE_LOCK:
+        g = GAMES.get(gid)
+        token = SID_TOKENS.get(request.sid)
+        if not token or not g or token not in (g['white_token'], g['black_token']):
+            return {'ok': True}
+        return {'ok': True, 'refresh': bool(g.get('result')) or
+                data.get('revision') != g.get('revision', len(g['board'].move_stack))}
 
 
 @secure_event('register_player')
@@ -4032,7 +4041,7 @@ def arena_appearance(data):
     with db_connect() as conn:
         if data.get('action')=='save':
             b,p=data.get('board'),data.get('pieces')
-            if b not in ('emerald','classic','walnut','ivory','marble') or p not in ('maestro','cburnett','merida','staunty'): return {'ok':False,'message':'Invalid appearance'}
+            if b not in ('emerald','classic','grey','graphite','brown','walnut','ivory','marble') or p not in ('maestro','chessnut','cburnett','merida','staunty','california','cardinal','graphite'): return {'ok':False,'message':'Invalid appearance'}
             conn.execute('INSERT INTO arena_appearance(token,board,pieces) VALUES(?,?,?) ON CONFLICT(token) DO UPDATE SET board=excluded.board,pieces=excluded.pieces',(token,b,p))
         row=conn.execute('SELECT board,pieces FROM arena_appearance WHERE token=?',(token,)).fetchone()
         return {'ok':True,'appearance':dict(row) if row else None}
@@ -4117,7 +4126,7 @@ def arena_review(data):
         if action=='status':
             if r['progress']==100:
                 records=json.loads(r['records'])
-                response['counts']={label:[sum(v[1]==label for v in records[c::2]) for c in (0,1)] for label in ('Brilliant','Best','Good','Blunder')}
+                response['counts']={label:[sum(v[1]==label for v in records[c::2]) for c in (0,1)] for label in ('Brilliant','Great','Best','Excellent','Good','Inaccuracy','Mistake','Missed Win','Blunder')}
         elif action=='read' and data.get('revision')==r['revision']:
             response['unchanged']=True
         else:response['records']=json.loads(r['records'])
