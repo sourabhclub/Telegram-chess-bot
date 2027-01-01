@@ -18,6 +18,7 @@ from io import StringIO
 
 import chess
 import chess.pgn
+import account_intelligence as ai
 import fairplay
 import arena_v77
 from flask import Flask, Response, jsonify, request
@@ -672,6 +673,34 @@ def arena_staff(data):
                 if not row:return {'ok':False,'message':'Notice unavailable.'}
                 conn.execute('INSERT INTO arena_staff_seen(player_token,action_id) VALUES(?,?) ON CONFLICT(player_token,action_id) DO NOTHING',(token,aid))
                 return {'ok':True}
+            if action=='ai_appeal':
+                aid=data.get('id'); msg=data.get('message')
+                if not isinstance(aid,str) or not isinstance(msg,str) or not 10<=len(msg.strip())<=1000:return {'ok':False,'message':'Invalid appeal.'}
+                row=conn.execute("SELECT id FROM arena_staff_actions WHERE id=? AND target=? AND kind='match_ban'",(aid,token)).fetchone()
+                if not row:return {'ok':False,'message':'Restriction not found.'}
+                conn.execute('INSERT INTO arena_ai_appeal(action_id,player,message,created) VALUES(?,?,?,?) ON CONFLICT(action_id) DO NOTHING',(aid,token,msg.strip(),time.time()))
+                return {'ok':True}
+            if action=='ai_own_appeals':
+                return {'ok':True,'appeals':[dict(r) for r in conn.execute('SELECT action_id,message,created,response,resolved FROM arena_ai_appeal WHERE player=? ORDER BY created DESC LIMIT 30',(token,)).fetchall()]}
+            if action=='ai_permissions':
+                return {'ok':True,'role':role,'permissions':ai.permissions(role)}
+            if action=='ai_appeals':
+                if role=='player':return {'ok':False,'message':'Staff access required.'}
+                rows=conn.execute('SELECT a.action_id,a.message,a.created,a.response,a.resolved,p.username,s.reason,s.expires FROM arena_ai_appeal a JOIN arena_staff_actions s ON s.id=a.action_id JOIN players p ON p.token=a.player ORDER BY a.created DESC LIMIT 100').fetchall()
+                return {'ok':True,'appeals':[dict(r) for r in rows]}
+            if action=='ai_respond':
+                aid=data.get('id'); msg=data.get('message'); resolve=data.get('resolve',False)
+                if role=='player' or (resolve and role not in ('founder','admin')):return {'ok':False,'message':'Permission denied.'}
+                if not isinstance(aid,str) or not isinstance(msg,str) or not 3<=len(msg.strip())<=1000 or type(resolve) is not bool:return {'ok':False,'message':'Invalid response.'}
+                row=conn.execute('SELECT player FROM arena_ai_appeal WHERE action_id=? AND resolved IS NULL',(aid,)).fetchone()
+                if not row:return {'ok':False,'message':'Appeal unavailable.'}
+                cur=conn.execute('UPDATE arena_ai_appeal SET response=?,reviewer=?,resolved=? WHERE action_id=? AND resolved IS NULL',(msg.strip(),token,time.time() if resolve else None,aid))
+                if cur.rowcount!=1:return {'ok':False,'message':'Appeal already resolved.'}
+                staff_log(conn,token,role,row['player'],'appeal_response',('Resolved: ' if resolve else 'Response: ')+msg.strip())
+                return {'ok':True}
+            if action=='ai_cases':
+                if role not in ('founder','admin','moderator'):return {'ok':False,'message':'Staff access required.'}
+                return {'ok':True,'cases':ai.cases(conn)}
             if role=='player':return {'ok':False,'message':'Staff access required.'}
             if action=='overview':
                 started=time.monotonic()
@@ -751,6 +780,7 @@ def arena_staff(data):
 def init_db():
     with db_connect() as conn:
         staff_schema(conn)
+        ai.schema(conn)
         conn.execute("CREATE TABLE IF NOT EXISTS arena_shared_review (game_id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL, total INTEGER NOT NULL, progress INTEGER NOT NULL DEFAULT 0, records TEXT NOT NULL DEFAULT '[]', updated DOUBLE PRECISION NOT NULL, revision INTEGER NOT NULL DEFAULT 0)")
         conn.execute("CREATE TABLE IF NOT EXISTS arena_review_claim (game_id TEXT PRIMARY KEY, lease TEXT NOT NULL)")
         conn.execute("CREATE TABLE IF NOT EXISTS arena_appearance (token TEXT PRIMARY KEY, board TEXT NOT NULL, pieces TEXT NOT NULL)")
@@ -3122,6 +3152,7 @@ def telegram_auth():
                     app.logger.info('Initial challenge lookup unavailable; continuing login')
                 finally:
                     conn.execute('RELEASE SAVEPOINT arena_launch_invite')
+        ai.submit(db_connect,token,ai.signals(request.remote_addr,request.headers.get("X-Forwarded-For", ""),body.get("device_id")))
         v76_auth_remember(session_token,token,session_expires,player)
         if claimed:
             try:
@@ -3951,7 +3982,7 @@ def v84_tournament(data):
         with db_connect() as conn:
             if not USE_POSTGRES:conn.execute('BEGIN IMMEDIATE')
             owner=staff_allowed(token,conn)
-            if action in ('create','start','cancel') and not owner:return {'ok':False,'message':'Staff access required.'}
+            if action in ('create','start','cancel') and staff_role(token,conn) not in ('founder','admin'):return {'ok':False,'message':'Staff access required.'}
             if action=='create':
                 title=data.get('title','');fmt=data.get('format');control=data.get('control');cap=data.get('max_players',16);rounds=data.get('rounds',5)
                 if not isinstance(title,str) or not 1<=len(title.strip())<=64 or fmt not in at84.FORMATS or not isinstance(control,str) or not parse_control(control) or type(cap) is not int or not 2<=cap<=32 or type(rounds) is not int or not 1<=rounds<=10 or type(data.get('private',False)) is not bool:
