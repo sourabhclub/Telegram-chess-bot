@@ -1,5 +1,5 @@
 import staff_permissions as sp
-from gateway_peer import verified_peer
+from gateway_peer import verified_peer, wsgi_peer
 import math
 import copy
 import os
@@ -200,11 +200,16 @@ def protect_engine_handshake(environ, start_response):
             start_response('400 Bad Request', [('Content-Type', 'text/plain'), ('Content-Length', '11')])
             return [b'Bad request']
         if not args.get('sid'):
-            if (len(socketio.server.eio.sockets) >= SOCKET_CONNECTION_MAX + SOCKET_PENDING_MAX or
-                    not rate_allowed(('engine-handshake', environ.get('REMOTE_ADDR') or 'unknown'), 600) or
-                    not rate_allowed(('engine-handshake-total',), 900)):
-                abuse_notice('engine_handshake')
-                headers = [('Content-Type', 'text/plain'), ('Retry-After', '60'), ('Content-Length', '12')]
+            reason = None
+            if len(socketio.server.eio.sockets) >= SOCKET_CONNECTION_MAX + SOCKET_PENDING_MAX:
+                reason = 'capacity'
+            elif not rate_allowed(('engine-handshake', wsgi_peer(os.environ.get('GATEWAY_PEER_KEY'), environ)), 600):
+                reason = 'peer_limit'
+            elif not rate_allowed(('engine-handshake-total',), 900):
+                reason = 'global_limit'
+            if reason:
+                abuse_notice('engine_handshake_' + reason)
+                headers = [('Content-Type', 'text/plain'), ('Retry-After', '60'), ('Content-Length', '12'), ('X-Arena-Limit', reason)]
                 origin = environ.get('HTTP_ORIGIN')
                 if origin in ALLOWED_ORIGINS:
                     headers.extend([('Access-Control-Allow-Origin', origin), ('Vary', 'Origin')])

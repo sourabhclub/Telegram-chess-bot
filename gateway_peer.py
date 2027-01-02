@@ -19,3 +19,11 @@ def verified_peer(secret, method, path, headers, now=None):
     message = '\n'.join(('peer-v1', method, path, stamp, peer))
     expected = base64.urlsafe_b64encode(hmac.new(secret.encode(), message.encode(), hashlib.sha256).digest()).decode().rstrip('=')
     return 'gateway:' + peer if hmac.compare_digest(expected, mac) else None
+
+
+def wsgi_peer(secret, environ):
+    """Use only verified gateway headers; otherwise retain the transport peer."""
+    headers = {name: environ.get('HTTP_' + name.upper().replace('-', '_'), '')
+               for name in ('X-Arena-Peer', 'X-Arena-Peer-Time', 'X-Arena-Peer-Mac')}
+    return verified_peer(secret, environ.get('REQUEST_METHOD', ''),
+                         environ.get('PATH_INFO', ''), headers) or environ.get('REMOTE_ADDR') or 'unknown'
