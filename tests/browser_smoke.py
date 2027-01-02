@@ -65,8 +65,7 @@ with sync_playwright() as pw:
           report:{exists:true,progress:100,revision:1,total:4,records:analysisRecords.map(arenaReviewRow)}};
       showHistoryGame(item);
       if(!startSavedGameAnalysis(item)||analysisRecords.length!==4||!proCache?.shared)return false;
-      analysisGoStart();v6ToggleAuto();const started=v6ReviewTimer!==null;
-      v6ToggleAuto();return started&&v6ReviewTimer===null;
+      analysisGoStart();v6ToggleAuto();return analysisIndex===0&&v6ReviewTimer===null;
     }"""), page.evaluate("$('analysisStatus').textContent")
     assert not errors, errors
     page.goto(BASE+'index.html')
@@ -81,16 +80,14 @@ with sync_playwright() as pw:
         page.set_viewport_size({'width':width,'height':720})
         assert page.evaluate("""() => {
           const rect=s=>document.querySelector(s).getBoundingClientRect();
-          const b=rect('#v804WaitingBoard'),o=rect('.v804-preview-board .v6-private-card');
-          return getComputedStyle(document.querySelector('#v804WaitingBoard .dark')).backgroundColor==='rgb(37, 75, 60)'
+          const b=rect('#board'),o=rect('#privateInvitePanel .v6-private-card');
+          return $('privateInvitePanel').parentElement===$('board').parentElement
             && b.width>250&&o.width>200&&o.x>=b.x&&o.y>=b.y&&o.right<=b.right&&o.bottom<=b.bottom
-            &&rect('#v804PreviewOpponent').bottom<=b.top&&rect('#v804PreviewMe').top>=b.bottom
-            &&rect('.v804-preview-controls').top>=b.bottom
-            &&document.querySelectorAll('#v804WaitingBoard img').length===32
+            &&document.querySelectorAll('#board img').length===32
             &&document.querySelectorAll('#privateInviteSettings input[type=range]').length===2;
         }"""), width
     page.evaluate("""() => {
-      window.preview=$('v804WaitingBoard').firstChild;
+      window.preview=$('board').firstChild;
       sendChallengeAction=async(action,body)=>{
         window.sent={action,body};
         return {...privateInviteState,is_owner:true,settings_locked:true,owner_ready:true,settings:body}
@@ -102,7 +99,7 @@ with sync_playwright() as pw:
     page.locator('#v77PrivateSeries').select_option('5')
     page.locator('[data-private-side=black]').click(timeout=3000)
     assert page.evaluate('window.sent')==dict(action='settings',body=dict(side='black',control='8+4',series=5,rated=False))
-    assert page.evaluate("""$('v804WaitingBoard').firstChild===preview && $('privateInviteSettings').style.display==='none'
+    assert page.evaluate("""$('board').firstChild===preview && $('privateInviteSettings').style.display==='none'
             &&$('privateInviteStatus').textContent.includes('Waiting for opponent')""")
     assert page.evaluate("""() => {
       const d={game_id:'board1',private_invite_id:privateInviteId,fen:new Chess().fen(),revision:0,

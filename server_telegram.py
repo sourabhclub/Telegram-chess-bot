@@ -254,6 +254,9 @@ def telegram_diagnostics():
 
 def start_telegram() -> None:
     if _valid_configuration():
+        from server import db_connect
+        from moderation_delivery import start
+        start(db_connect, BOT_TOKEN, MINI_APP_URL)
         thread = threading.Thread(target=_run_bot_loop, name="telegram-async-loop", daemon=True)
         thread.start()
 
@@ -268,9 +271,6 @@ def main() -> None:
     start_telegram()
     port = int(os.environ.get("PORT", "5000"))
     logger.info("Starting Chess Arena Flask/Socket.IO server on port %s", port)
-    from server import db_connect
-    from moderation_delivery import start
-    start(db_connect)
     socketio.run(app, host="0.0.0.0", port=port, allow_unsafe_werkzeug=True)
 
 

@@ -115,7 +115,19 @@ HELP_TEXT = (
 )
 
 
+async def recover_moderation_after_start(user_id):
+    # Run separately from the welcome response; a database delay cannot block it.
+    try:
+        from server import db_connect
+        from moderation_delivery import retry_after_start
+        await asyncio.wait_for(asyncio.to_thread(retry_after_start, db_connect, user_id), timeout=3)
+    except Exception:
+        logger.info("Moderation notice recovery temporarily unavailable")
+
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if update.effective_chat.type == "private":
+        context.application.create_task(recover_moderation_after_start(update.effective_user.id))
     if context.args and context.args[0].startswith("invite_"):
         invite_id = context.args[0][7:]
         invite_url = MINI_APP_URL + "?invite=" + quote(invite_id, safe="")

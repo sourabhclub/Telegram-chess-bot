@@ -354,6 +354,17 @@ def secure_event(event):
                 if event != 'game_chat':
                     emit('action_error', {'action': event, 'message': 'Too many requests. Try again shortly.'})
                 return {'ok': False, 'message': 'Too many requests. Try again shortly.'}
+            # A suspended account can authenticate to read notices and appeal.
+            # Existing matches may finish; their handlers still verify ownership.
+            if token and event != 'register_player' and not staff_account_event_allowed(event, args):
+                try:
+                    blocked = staff_account_blocked(token)
+                except Exception:
+                    return {'ok':False,'message':'Account status temporarily unavailable. Retry.'}
+                if blocked:
+                    if rate_allowed(('account-suspension-notice',token),4):
+                        emit('action_error',{'action':event,'message':'Account suspended. Open Arena Notices to appeal.'})
+                    return {'ok':False,'message':'Account suspended. Open Arena Notices to appeal.'}
             # Isolate expensive reads and registration from gameplay events.
             if event.startswith(('v77_','v84_','v10_','v103_','arena_staff')) or event in ('register_player', 'resume_saved_match', 'get_history', 'get_history_game',
                          'get_public_games', 'get_current_games', 'analysis_link', 'get_profile',
@@ -669,26 +680,61 @@ def staff_restricted(tokens, kind='match_ban', conn=None):
     if not tokens:return False
     if conn is None:
         with db_connect() as db:return staff_restricted(tokens,kind,db)
-    return bool(conn.execute('SELECT 1 FROM arena_staff_actions WHERE target IN ('+','.join('?' for _ in tokens)+') AND kind=? AND expires>? AND reversed=0 LIMIT 1',(*tokens,kind,time.time())).fetchone())
+    kinds=(kind,'account_ban') if kind in ('match_ban','chat_mute') else (kind,)
+    return bool(conn.execute('SELECT 1 FROM arena_staff_actions WHERE target IN ('+','.join('?' for _ in tokens)+') AND kind IN ('+','.join('?' for _ in kinds)+') AND expires>? AND reversed=0 LIMIT 1',(*tokens,*kinds,time.time())).fetchone())
+
+STAFF_ACCOUNT_CACHE={}
+STAFF_ACCOUNT_CACHE_LOCK=threading.Lock()
+STAFF_ACCOUNT_GENERATION=0
+
+def staff_account_blocked(token):
+    # No shared lock while waiting for storage. Invalidate concurrent stale reads.
+    for _ in range(2):
+        now=time.time()
+        with STAFF_ACCOUNT_CACHE_LOCK:
+            hit=STAFF_ACCOUNT_CACHE.get(token)
+            if hit and hit[0]>now:return hit[1]
+            generation=STAFF_ACCOUNT_GENERATION
+        with db_connect() as c:
+            row=c.execute("SELECT MAX(expires) AS until FROM arena_staff_actions WHERE target=? AND kind='account_ban' AND reversed=0 AND expires>?",(token,now)).fetchone()
+        until=row['until'] if row else None
+        with STAFF_ACCOUNT_CACHE_LOCK:
+            if generation!=STAFF_ACCOUNT_GENERATION:continue
+            if len(STAFF_ACCOUNT_CACHE)>=10000:STAFF_ACCOUNT_CACHE.clear()
+            STAFF_ACCOUNT_CACHE[token]=(min(now+15,until) if until else now+15,bool(until))
+            return bool(until)
+    raise RuntimeError('Account status changed while reading')
+
+def staff_account_event_allowed(event,args):
+    if event=='arena_staff':
+        return bool(args and isinstance(args[0],dict) and args[0].get('action') in ('session','notices','seen','ai_appeal','ai_own_appeals','ai_permissions'))
+    # Never interrupt clocks, force a loss, or trap a player in a running match.
+    return event in ('arena_link_probe','resume_saved_match','make_move','resign','cancel_game','draw_offer','draw_response','cancel_draw_offer','v75_takeback_request','v75_takeback_response','cancel_search','v71_leave_watch')
+
+def staff_account_invalidate(token):
+    global STAFF_ACCOUNT_GENERATION
+    with STAFF_ACCOUNT_CACHE_LOCK:
+        STAFF_ACCOUNT_GENERATION+=1
+        STAFF_ACCOUNT_CACHE.pop(token,None)
 
 def staff_match_block(tokens, action):
     if not staff_restricted(tokens):return False
-    emit('action_error',{'action':action,'message':'A player has a temporary matchmaking restriction.'})
+    emit('action_error',{'action':action,'message':'A player has an active matchmaking or account restriction.'})
     return True
 
 def staff_log(conn, actor, role, target, kind, reason, expires=0):
     aid=secrets.token_urlsafe(12)
     conn.execute('INSERT INTO arena_staff_actions(id,actor,actor_role,target,kind,reason,created,expires) VALUES(?,?,?,?,?,?,?,?)',(aid,actor,role,target,kind,reason,time.time(),expires))
-    if kind in ('warning','chat_mute','match_ban','reversal','appeal_response'):
+    if kind in ('warning','chat_mute','match_ban','account_ban','reversal','appeal_response'):
         import moderation_delivery as md
         md.enqueue(conn,aid,target,kind,reason,expires)
     return aid
 
 def staff_can_reverse(role,row):
-    return row['kind'] in ('warning','chat_mute','match_ban') and not row['reversed'] and (role=='founder' or (role=='admin' and row['actor_role']=='moderator'))
+    return row['kind'] in ('warning','chat_mute','match_ban','account_ban') and not row['reversed'] and (not row['expires'] or row['expires']>time.time()) and (role=='founder' or (role=='admin' and row['actor_role']=='moderator'))
 
 def staff_public_action(row,role):
-    return {k:row[k] for k in ('id','actor_role','kind','reason','created','expires','reversed')}|{'actor_name':row['actor_name'] if 'actor_name' in row.keys() else None,'target_name':row['target_name'] if 'target_name' in row.keys() else None,'can_reverse':staff_can_reverse(role,row)}
+    return {k:row[k] for k in ('id','actor_role','kind','reason','created','expires','reversed')}|{'actor_name':row['actor_name'] if 'actor_name' in row.keys() else None,'target_name':row['target_name'] if 'target_name' in row.keys() else None,'can_reverse':staff_can_reverse(role,row),'delivery_status':(row['delivery_status'] or 'not_applicable') if 'delivery_status' in row.keys() and row['kind'] in ('warning','chat_mute','match_ban','account_ban','reversal','appeal_response') else None}
 
 @secure_event('arena_staff')
 def arena_staff(data):
@@ -709,6 +755,24 @@ def arena_staff(data):
             sid=SESSIONS.get(target)
         if sid:socketio.emit('arena_staff_changed',{},to=sid)
         return {'ok':True}
+    if action=='ai_respond':
+        with STATE_LOCK:
+            with db_connect() as conn:
+                role=staff_role(token,conn)
+                rights=sp.effective(conn,token,role)
+                if 'appeals' not in rights:return {'ok':False,'message':'Permission denied.'}
+                aid=data.get('id'); msg=data.get('message'); resolve=data.get('resolve',False)
+                if role=='player' or (resolve and 'resolve_appeals' not in rights):return {'ok':False,'message':'Permission denied.'}
+                if not isinstance(aid,str) or not isinstance(msg,str) or not 3<=len(msg.strip())<=1000 or type(resolve) is not bool:return {'ok':False,'message':'Invalid response.'}
+                row=conn.execute('SELECT player FROM arena_ai_appeal WHERE action_id=? AND resolved IS NULL',(aid,)).fetchone()
+                if not row:return {'ok':False,'message':'Appeal unavailable.'}
+                cur=conn.execute('UPDATE arena_ai_appeal SET response=?,reviewer=?,resolved=? WHERE action_id=? AND resolved IS NULL',(msg.strip(),token,time.time() if resolve else None,aid))
+                if cur.rowcount!=1:return {'ok':False,'message':'Appeal already resolved.'}
+                staff_log(conn,token,role,row['player'],'appeal_response',('Resolved: ' if resolve else 'Response: ')+msg.strip())
+                notify_target=row['player']
+        sid=SESSIONS.get(notify_target)
+        if sid:socketio.emit('arena_staff_changed',{},to=sid)
+        return {'ok':True}
     live_stats={}
     if action=='overview':
         with STATE_LOCK:
@@ -724,20 +788,24 @@ def arena_staff(data):
             if action in ('session','notices'):
                 rows=conn.execute("""SELECT a.id,a.kind,a.reason,a.created,a.expires,s.action_id AS seen FROM arena_staff_actions a
                     LEFT JOIN arena_staff_seen s ON s.action_id=a.id AND s.player_token=?
-                    WHERE a.reversed=0 AND ((a.target=? AND a.kind IN ('warning','chat_mute','match_ban','reversal','appeal_response')) OR (a.kind='announcement' AND a.expires>?))
+                    WHERE a.reversed=0 AND ((a.target=? AND a.kind IN ('warning','chat_mute','match_ban','account_ban','reversal','appeal_response')) OR (a.kind='announcement' AND a.expires>?))
                     ORDER BY a.created DESC LIMIT 30""",(token,token,time.time())).fetchall()
-                return {'ok':True,'role':role,'rights':sorted(rights),'notices':[dict(r)|{'seen':bool(r['seen'])} for r in rows]}
+                active=conn.execute("SELECT id,kind,reason,created,expires FROM arena_staff_actions WHERE target=? AND kind IN ('match_ban','account_ban') AND reversed=0 AND expires>? ORDER BY created DESC",(token,time.time())).fetchall()
+                notices=[dict(r)|{'seen':bool(r['seen'])} for r in rows]
+                known={n['id'] for n in notices}
+                notices.extend(dict(r)|{'seen':True} for r in active if r['id'] not in known)
+                return {'ok':True,'role':role,'rights':sorted(rights),'notices':notices,'account_ban':next((dict(r) for r in active if r['kind']=='account_ban'),None)}
             if action=='seen':
                 aid=data.get('id')
                 if not isinstance(aid,str) or len(aid)!=16:return {'ok':False,'message':'Invalid notice.'}
-                row=conn.execute("SELECT id FROM arena_staff_actions WHERE id=? AND reversed=0 AND ((target=? AND kind IN ('warning','chat_mute','match_ban','reversal','appeal_response')) OR kind='announcement')",(aid,token)).fetchone()
+                row=conn.execute("SELECT id FROM arena_staff_actions WHERE id=? AND reversed=0 AND ((target=? AND kind IN ('warning','chat_mute','match_ban','account_ban','reversal','appeal_response')) OR kind='announcement')",(aid,token)).fetchone()
                 if not row:return {'ok':False,'message':'Notice unavailable.'}
                 conn.execute('INSERT INTO arena_staff_seen(player_token,action_id) VALUES(?,?) ON CONFLICT(player_token,action_id) DO NOTHING',(token,aid))
                 return {'ok':True}
             if action=='ai_appeal':
                 aid=data.get('id'); msg=data.get('message')
                 if not isinstance(aid,str) or not isinstance(msg,str) or not 10<=len(msg.strip())<=1000:return {'ok':False,'message':'Invalid appeal.'}
-                row=conn.execute("SELECT id FROM arena_staff_actions WHERE id=? AND target=? AND kind='match_ban'",(aid,token)).fetchone()
+                row=conn.execute("SELECT id FROM arena_staff_actions WHERE id=? AND target=? AND kind IN ('match_ban','account_ban') AND reversed=0 AND expires>?",(aid,token,time.time())).fetchone()
                 if not row:return {'ok':False,'message':'Restriction not found.'}
                 conn.execute('INSERT INTO arena_ai_appeal(action_id,player,message,created) VALUES(?,?,?,?) ON CONFLICT(action_id) DO NOTHING',(aid,token,msg.strip(),time.time()))
                 return {'ok':True}
@@ -749,27 +817,17 @@ def arena_staff(data):
                 if role=='player':return {'ok':False,'message':'Staff access required.'}
                 rows=conn.execute('SELECT a.action_id,a.message,a.created,a.response,a.resolved,p.username,s.reason,s.expires FROM arena_ai_appeal a JOIN arena_staff_actions s ON s.id=a.action_id JOIN players p ON p.token=a.player ORDER BY a.created DESC LIMIT 100').fetchall()
                 return {'ok':True,'appeals':[dict(r) for r in rows]}
-            if action=='ai_respond':
-                aid=data.get('id'); msg=data.get('message'); resolve=data.get('resolve',False)
-                if role=='player' or (resolve and 'resolve_appeals' not in rights):return {'ok':False,'message':'Permission denied.'}
-                if not isinstance(aid,str) or not isinstance(msg,str) or not 3<=len(msg.strip())<=1000 or type(resolve) is not bool:return {'ok':False,'message':'Invalid response.'}
-                row=conn.execute('SELECT player FROM arena_ai_appeal WHERE action_id=? AND resolved IS NULL',(aid,)).fetchone()
-                if not row:return {'ok':False,'message':'Appeal unavailable.'}
-                cur=conn.execute('UPDATE arena_ai_appeal SET response=?,reviewer=?,resolved=? WHERE action_id=? AND resolved IS NULL',(msg.strip(),token,time.time() if resolve else None,aid))
-                if cur.rowcount!=1:return {'ok':False,'message':'Appeal already resolved.'}
-                staff_log(conn,token,role,row['player'],'appeal_response',('Resolved: ' if resolve else 'Response: ')+msg.strip())
-                return {'ok':True}
             if action=='ai_cases':
                 if role not in ('founder','admin','moderator'):return {'ok':False,'message':'Staff access required.'}
                 return {'ok':True,'cases':ai.cases(conn)}
             if role=='player':return {'ok':False,'message':'Staff access required.'}
             if action=='restrictions':
-                rows=conn.execute("SELECT a.*,p.username AS actor_name,t.username AS target_name FROM arena_staff_actions a LEFT JOIN players p ON p.token=a.actor LEFT JOIN players t ON t.token=a.target WHERE a.kind IN ('match_ban','chat_mute') AND a.reversed=0 AND a.expires>? ORDER BY a.created DESC LIMIT 100",(time.time(),)).fetchall()
+                rows=conn.execute("SELECT a.*,p.username AS actor_name,t.username AS target_name,d.status AS delivery_status FROM arena_staff_actions a LEFT JOIN players p ON p.token=a.actor LEFT JOIN players t ON t.token=a.target LEFT JOIN arena_moderation_delivery d ON d.id=a.id WHERE a.kind IN ('match_ban','chat_mute','account_ban') AND a.reversed=0 AND a.expires>? ORDER BY a.created DESC LIMIT 100",(time.time(),)).fetchall()
                 return {'ok':True,'actions':[staff_public_action(r,role)|{'can_reverse':'reverse' in rights and staff_can_reverse(role,r)} for r in rows]}
             if action=='overview':
                 started=time.monotonic()
                 totals=conn.execute("""SELECT (SELECT COUNT(*) FROM players) AS players,
-                    (SELECT COUNT(*) FROM arena_staff_actions WHERE kind IN ('chat_mute','match_ban') AND reversed=0 AND expires>?) AS restrictions,
+                    (SELECT COUNT(*) FROM arena_staff_actions WHERE kind IN ('chat_mute','match_ban','account_ban') AND reversed=0 AND expires>?) AS restrictions,
                     (SELECT COUNT(*) FROM arena_staff_roles WHERE role='admin') AS admins,
                     (SELECT COUNT(*) FROM arena_staff_roles WHERE role='moderator') AS moderators,
                     (SELECT COUNT(*) FROM arena_v77_reports) AS reports,
@@ -795,7 +853,7 @@ def arena_staff(data):
                         i=int((row['created']-start)//86400)
                         if 0<=i<7:counts[i]+=1
                     response['activity']=[{'day':datetime.fromtimestamp(start+i*86400,timezone.utc).strftime('%a'),'count':n} for i,n in enumerate(counts)]
-                    rr=conn.execute('SELECT a.*,p.username AS actor_name,t.username AS target_name FROM arena_staff_actions a LEFT JOIN players p ON p.token=a.actor LEFT JOIN players t ON t.token=a.target ORDER BY a.created DESC LIMIT 4').fetchall()
+                    rr=conn.execute('SELECT a.*,p.username AS actor_name,t.username AS target_name,d.status AS delivery_status FROM arena_staff_actions a LEFT JOIN players p ON p.token=a.actor LEFT JOIN players t ON t.token=a.target LEFT JOIN arena_moderation_delivery d ON d.id=a.id ORDER BY a.created DESC LIMIT 4').fetchall()
                     response['recent_activity']=[staff_public_action(r,role) for r in rr]
                 if 'tournaments' in rights:
                     es=conn.execute('SELECT state_json FROM arena_tournaments ORDER BY created DESC LIMIT 100').fetchall()
@@ -819,13 +877,16 @@ def arena_staff(data):
                 offset=data.get('offset',0)
                 if type(offset) is not int or not 0<=offset<=100000:return {'ok':False,'message':'Invalid page.'}
                 params=()
-                q='SELECT a.*,p.username AS actor_name,t.username AS target_name FROM arena_staff_actions a LEFT JOIN players p ON p.token=a.actor LEFT JOIN players t ON t.token=a.target'
+                q='SELECT a.*,p.username AS actor_name,t.username AS target_name,d.status AS delivery_status FROM arena_staff_actions a LEFT JOIN players p ON p.token=a.actor LEFT JOIN players t ON t.token=a.target LEFT JOIN arena_moderation_delivery d ON d.id=a.id'
                 if action=='player_actions':
                     target=v77_code_token(conn,data.get('code'))
                     if not target:return {'ok':False,'message':'Player not found.'}
                     q+=' WHERE a.target=?';params=(target,)
                 rows=conn.execute(q+' ORDER BY a.created DESC,a.id LIMIT 21 OFFSET ?',(*params,offset)).fetchall()
-                return {'ok':True,'actions':[staff_public_action(r,role) for r in rows[:20]],'more':len(rows)>20,**({'target_role':staff_role(target,conn),'can_appoint':target.startswith('tg:') and not v71_is_owner(target),'rights':sorted(sp.effective(conn,target,staff_role(target,conn))) if role=='founder' else []} if action=='player_actions' else {})}
+                active=[]
+                if action=='player_actions':
+                    active=conn.execute(q+" AND a.kind IN ('match_ban','account_ban','chat_mute') AND a.reversed=0 AND a.expires>? ORDER BY a.created DESC",(*params,time.time())).fetchall()
+                return {'ok':True,'active_restrictions':[staff_public_action(r,role)|{'can_reverse':'reverse' in rights and staff_can_reverse(role,r)} for r in active],'actions':[staff_public_action(r,role)|{'can_reverse':'reverse' in rights and staff_can_reverse(role,r)} for r in rows[:20]],'more':len(rows)>20,**({'target_role':staff_role(target,conn),'can_appoint':target.startswith('tg:') and not v71_is_owner(target),'rights':sorted(sp.effective(conn,target,staff_role(target,conn))) if role=='founder' else []} if action=='player_actions' else {})}
             if action=='role':
                 if role!='founder' and 'staff_appointments' not in rights:return {'ok':False,'message':'Permission denied.'}
                 target=v77_code_token(conn,data.get('code')); new=data.get('role')
@@ -852,10 +913,10 @@ def arena_staff(data):
             elif action=='discipline':
                 target=v77_code_token(conn,data.get('code')); kind=data.get('kind'); reason=data.get('reason'); minutes=data.get('minutes',0)
                 if not target or target==token or v71_is_owner(target) or (role!='founder' and staff_role(target,conn)!='player'):return {'ok':False,'message':'You cannot moderate this account.'}
-                if not isinstance(kind,str) or {'warning':'warning','chat_mute':'mute','match_ban':'restrict','permanent_ban':'permanent_ban'}.get(kind) not in rights:return {'ok':False,'message':'Permission denied.'}
-                if kind not in ('warning','chat_mute','match_ban','permanent_ban') or not isinstance(reason,str) or not 3<=len(reason.strip())<=500 or type(minutes) is not int or (kind in ('chat_mute','match_ban') and not 5<=minutes<=10080):return {'ok':False,'message':'Choose an action, reason and valid duration (5 minutes–7 days).'}
-                if kind=='permanent_ban':
-                    kind='match_ban'
+                if not isinstance(kind,str) or {'warning':'warning','chat_mute':'mute','match_ban':'restrict','permanent_ban':'permanent_ban','account_ban':'restrict','permanent_account_ban':'permanent_ban'}.get(kind) not in rights:return {'ok':False,'message':'Permission denied.'}
+                if kind not in ('warning','chat_mute','match_ban','permanent_ban','account_ban','permanent_account_ban') or not isinstance(reason,str) or not 3<=len(reason.strip())<=500 or type(minutes) is not int or (kind in ('chat_mute','match_ban','account_ban') and not 5<=minutes<=10080):return {'ok':False,'message':'Choose an action, reason and valid duration (5 minutes–7 days).'}
+                if kind in ('permanent_ban','permanent_account_ban'):
+                    kind='account_ban' if kind=='permanent_account_ban' else 'match_ban'
                     staff_log(conn,token,role,target,kind,reason.strip(),253402300799)
                 else:
                     staff_log(conn,token,role,target,kind,reason.strip(),0 if kind=='warning' else time.time()+minutes*60)
@@ -867,14 +928,19 @@ def arena_staff(data):
                 if not row or not staff_can_reverse(role,row):return {'ok':False,'message':'You cannot reverse this action.'}
                 cur=conn.execute('UPDATE arena_staff_actions SET reversed=?,reversed_by=? WHERE id=? AND reversed=0',(time.time(),token,aid))
                 if cur.rowcount!=1:return {'ok':False,'message':'Action already reversed.'}
-                staff_log(conn,token,role,row['target'],'reversal',row['kind']+' · '+reason.strip());notify_target=row['target']
+                import moderation_delivery as md
+                md.cancel(conn,aid)
+                labels={'account_ban':'Account suspension','match_ban':'Matchmaking restriction','chat_mute':'Chat mute','warning':'Warning'}
+                staff_log(conn,token,role,row['target'],'reversal',labels[row['kind']]+' reversed · '+reason.strip());notify_target=row['target']
             elif action=='announce':
                 if role not in ('founder','admin'):return {'ok':False,'message':'Admin access required.'}
                 reason=data.get('message');hours=data.get('hours',24)
                 if not isinstance(reason,str) or not 3<=len(reason.strip())<=500 or type(hours) is not int or not 1<=hours<=168:return {'ok':False,'message':'Enter a message and duration (1–168 hours).'}
                 staff_log(conn,token,role,None,'announcement',reason.strip(),time.time()+hours*3600);broadcast=True
             else:return {'ok':False,'message':'Unknown action.'}
-        if action=='discipline' and kind=='match_ban':
+        if action in ('discipline','reverse') and notify_target:
+            staff_account_invalidate(notify_target)
+        if action=='discipline' and kind in ('match_ban','account_ban'):
             WAITING.pop(notify_target,None)
             for rid,item in list(LOBBY.items()):
                 if item['owner']==notify_target:LOBBY.pop(rid,None)
@@ -884,7 +950,7 @@ def arena_staff(data):
         sid=SESSIONS.get(notify_target)
         if sid:
             socketio.emit('arena_staff_changed',{},to=sid)
-            if action=='discipline' and kind=='match_ban':socketio.emit('search_cancelled',{'message':'Temporary matchmaking restriction.'},to=sid)
+            if action=='discipline' and kind in ('match_ban','account_ban'):socketio.emit('search_cancelled',{'message':'Active matchmaking or account restriction.'},to=sid)
     if broadcast:socketio.emit('arena_staff_changed',{})
     return {'ok':True}
 
@@ -3200,7 +3266,7 @@ def v6_friend_challenge(data):
         name=get_player(token)['username']
         with STATE_LOCK:
             v6_cleanup_challenges()
-            if staff_restricted([token,other]):return {'ok':False,'message':'A player has a temporary matchmaking restriction.'}
+            if staff_restricted([token,other]):return {'ok':False,'message':'A player has an active matchmaking or account restriction.'}
             if not v6_online(other) or game_for_player(token)[0] or game_for_player(other)[0]:
                 return {'ok':False,'message':'Both players must be online and available.'}
             if token in WAITING or other in WAITING or len(V6_CHALLENGES)>=200 or any(o['from']==token for o in V6_CHALLENGES.values()):
@@ -3222,7 +3288,7 @@ def v6_friend_challenge(data):
             V6_CHALLENGES.pop(cid,None)
             return {'ok':True,'message':'Challenge declined.'}
         sender=offer['from']
-        if staff_restricted([token,sender]):return {'ok':False,'message':'A player has a temporary matchmaking restriction.'}
+        if staff_restricted([token,sender]):return {'ok':False,'message':'A player has an active matchmaking or account restriction.'}
         if not v6_online(sender) or not v6_online(token) or game_for_player(sender)[0] or game_for_player(token)[0] or sender in WAITING or token in WAITING:
             return {'ok':False,'message':'A player is no longer available.'}
         with db_connect() as conn:
@@ -3576,7 +3642,7 @@ def telegram_auth():
             token, player = _upsert_telegram_player(conn, user['id'], user.get('first_name', ''), user.get('photo_url', ''), user.get('last_name', ''), user.get('username', ''))
             conn.execute('INSERT INTO telegram_sessions(session_token,player_token,expires) VALUES(?,?,?)',
                          (session_storage_key(session_token), token, session_expires))
-            if isinstance(invite_id, str) and re.fullmatch(r'[A-Za-z0-9_-]{16}', invite_id) and rate_allowed(('invite-read', token), 45):
+            if isinstance(invite_id, str) and re.fullmatch(r'[A-Za-z0-9_-]{16}', invite_id) and not staff_restricted([token],conn=conn) and rate_allowed(('invite-read', token), 45):
                 # An unavailable challenge must not prevent a valid sign-in.
                 conn.execute('SAVEPOINT arena_launch_invite')
                 try:
@@ -3636,6 +3702,7 @@ def telegram_invite_create():
         return jsonify({'error': 'rate_limited'}), 429
     invite_id = secrets.token_urlsafe(12)
     with db_connect() as conn:
+        if staff_restricted([token],conn=conn):return jsonify({'error':'matchmaking_restricted'}),403
         conn.execute('INSERT INTO telegram_invites(invite_id,owner_token,created) VALUES(?,?,?)',
                      (invite_id, token, time.time()))
     return jsonify({'invite_id': invite_id, 'status': 'waiting'})
@@ -3750,6 +3817,8 @@ def _challenge_response(invite_id, action, settings=None, socket_token=None, soc
             if not rate_allowed(('invite-read' if action == 'read' else 'invite-write', token),
                                 45 if action == 'read' else 20):
                 return jsonify({'error': 'rate_limited'}), 429
+            if action!='read' and staff_restricted([token],conn=conn):
+                return jsonify({'error':'matchmaking_restricted'}),403
             # Common path: confirm an existing player's settings/readiness in one SQL
             # statement. The seat, waiting status and lock predicates are atomic.
             # RETURNING includes only a display name from the player table; never a token in the response.
@@ -4058,6 +4127,7 @@ def create_telegram_invite_for_user(telegram_user_id, username='', first_name=''
         raise ValueError('invitation_rate_limit')
     invite_id = secrets.token_urlsafe(12)
     with db_connect() as conn:
+        if staff_restricted(['tg:'+str(telegram_user_id)],conn=conn):raise ValueError('matchmaking_restricted')
         if USE_POSTGRES:
             token = 'tg:' + str(telegram_user_id)
             label = (' '.join(x for x in (str(first_name or '').strip(), str(last_name or '').strip()) if x) or str(username or '').strip() or 'Telegram player')[:32]
@@ -4300,7 +4370,7 @@ def vT_available():
         busy={t for g in GAMES.values() if not g.get('result') and not g['board'].is_game_over() for t in (g['white_token'],g['black_token'])}
         available=set(SESSIONS)-busy
     with db_connect() as conn:
-        banned={r['target'] for r in conn.execute("SELECT DISTINCT target FROM arena_staff_actions WHERE kind='match_ban' AND reversed=0 AND expires>?",(time.time(),)).fetchall()}
+        banned={r['target'] for r in conn.execute("SELECT DISTINCT target FROM arena_staff_actions WHERE kind IN ('match_ban','account_ban') AND reversed=0 AND expires>?",(time.time(),)).fetchall()}
     return available-banned
 
 def vT_view(e,token,owner):
@@ -4502,7 +4572,7 @@ def v84_tournament(data):
                         new_game=(gid,g,[token],False)
                     else:
                         w,b=m['white'],m['black']
-                        if staff_restricted([w,b],conn=conn):return {'ok':False,'message':'A player has a temporary matchmaking restriction.'}
+                        if staff_restricted([w,b],conn=conn):return {'ok':False,'message':'A player has an active matchmaking or account restriction.'}
                         if not m.get('ready_until'):m['ready_until']=time.time()+at84.READY_SECONDS
                         if time.time()>=m['ready_until']:return {'ok':False,'message':'Ready time expired. Waiting for next pairing.'}
                         if e['format']=='arena' and time.time()>=e.get('ends_at',0):return {'ok':False,'message':'Tournament time ended.'}
