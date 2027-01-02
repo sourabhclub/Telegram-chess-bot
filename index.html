@@ -1975,7 +1975,10 @@ const arenaClipCache=new Map(),arenaDecodedAudio=new Map(),arenaAudioLanes=new M
 let arenaSoundContext=null,arenaAudioWarming=false,arenaResultSoundTimer=null,arenaLastMateSound=null;
 const arenaMomentKinds=new Set(['start','mate','win','loss','draw']);
 function arenaClipURL(kind){
- if(kind==='move')return 'data:audio/wav;base64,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7f/z//v/AQAJABAAFwAdACMAKAArAC0ALgAtACsAJwAjAB0AFwAQAAkAAwD9//b/8P/r/+X/4f/d/9r/2f/Y/9j/2f/b/9//4//p/+//9v/8/wMACQAQABUAGgAeACIAIwAlACUAJAAiACAAHQAZABQADwAKAAQA///5//P/7v/p/+X/4f/e/93/3P/d/9//4v/l/+n/7v/z//j//v8CAAcADAAQABQAGAAbAB0AHwAgACAAHwAdABoAFgASAA0ACAADAP7/+f/0//D/7P/p/+b/5f/k/+P/5P/l/+f/6f/s//D/9P/4//3/AAAFAAoADgASABUAGAAaABsAHAAbABoAGAAVABIADgAKAAYAAgD///v/9//z//D/7f/r/+n/6P/n/+f/6P/q/+z/7//y//b/+v/+/wEABQAJAAwADwASABQAFQAWABYAFgAVABQAEgAPAA0ACgAGAAIAAAD8//j/9f/y/+//7f/s/+v/6//r/+z/7v/w//L/9f/4//v//v8BAAQABwAKAAwADwAQABIAEwATABMAEwARABAADQALAAgABQABAP///P/5//f/9P/y//H/8P/v/+//7//w//H/8v/0//b/+f/7//7/AAADAAYACAALAA0ADgAQABAAEAAQAA8ADgANAAsACQAGAAQAAQAAAP3/+//5//b/9f/z//L/8f/x//H/8v/z//T/9v/4//r//P///wAAAwAFAAcACQALAAwADQANAA4ADQANAAwACwAJAAgABgAEAAEAAAD+//z/+f/4//b/9f/0//P/8//0//T/9f/2//j/+f/7//3///8AAAIABAAGAAcACQAKAAsACwAMAAwACwAKAAkACAAGAAUAAwABAAAA/v/8//v/+f/4//f/9v/2//b/9v/2//f/9//5//r//P/9////AAACAAMABQAGAAgACQAJAAoACgAKAAkACAAIAAYABQAEAAIAAQAAAP///f/8//r/+f/4//j/9//3//f/9//4//n/+v/7//3//v///wAAAQADAAQABQAGAAcACAAIAAgACAAIAAcABwAGAAUAAwACAAEAAAD///3//P/7//r/+f/5//n/+f/5//n/+f/6//v//P/9//7///8AAAEAAgADAAQABQAGAAYABwAHAAcABwAGAAUABQAEAAMAAgAAAAAA///+//3//P/7//v/+v/6//r/+v/6//r/+//8//3//f///wAAAAABAAIAAwAEAAQABQAFAAYABgAGAAUABQAFAAQAAwACAAEAAAAAAP///v/+//3//P/7//v/+//7//v/+//7//z//P/9//7///8AAAAAAQABAAIAAwAEAAQABAAFAAUABQAFAAQABAADAAMAAgABAAAAAAD//////v/9//3//P/8//z//P/8//z//P/9//3//v/+////AAAAAAAAAQACAAIAAwADAAQABAAEAAQABAAEAAMAAwACAAEAAQAAAAAAAAD///7//v/9//3//f/8//z//P/8//3//f/+//7//////wAAAAAAAAEAAQACAAIAAwADAAMAAwADAAMAAwADAAIAAgABAAEAAAAAAAAA//////7//v/9//3//f/9//3//f/9//7//v/+//////8AAAAAAAABAAEAAgACAAIAAwADAAMAAwADAAIAAgACAAEAAQAAAAAAAAAAAP////////7//v/+//7//v/+//7//v/+//7//////wAAAAAAAAAAAAABAAEAAgACAAIAAgACAAIAAgACAAIAAQABAAEAAAAAAAAAAAAAAP////////7//v/+//7//v/+//7//v////////8AAAAAAAAAAAAAAQABAAEAAgACAAIAAgACAAIAAgABAAEAAQABAAAAAAAAAAAAAAD///////////7//v/+//7//v///////////wAAAAAAAAAAAAAAAAAAAQABAAEAAQABAAIAAQABAAEAAQABAAEAAAAAAAAAAAAAAAAAAAD///////////////////////////////8AAAAAAAAAAAAAAAA=';
+ if(kind==='move'){
+  const probe=new Audio();
+  if(probe.canPlayType?.('audio/ogg; codecs="vorbis"'))return arenaSignatureAudio.moveOgg;
+ }
  return arenaSignatureAudio[kind];
 }
 function arenaClip(kind){
@@ -2098,7 +2101,7 @@ function updateResignDrawButtons(){
 }
 
 // Lab V5 shared board renderer: independent from the network, Stockfish and review UI.
-let arenaCircleEnabled=false;try{arenaCircleEnabled=localStorage.getItem("arenaCircleEffects")==="on"}catch(_){}
+let arenaCircleEnabled=true;try{arenaCircleEnabled=localStorage.getItem("arenaCircleEffects")!=="off"}catch(_){}
 function arenaSyncCircle(){const b=$("arenaCircleToggle"),l=$("arenaCircleLabel");if(b)b.setAttribute("aria-pressed",String(arenaCircleEnabled));if(l)l.textContent=arenaCircleEnabled?"On":"Off";}
 function arenaToggleCircle(){arenaCircleEnabled=!arenaCircleEnabled;try{localStorage.setItem("arenaCircleEffects",arenaCircleEnabled?"on":"off")}catch(_){}arenaSyncCircle();if(!arenaCircleEnabled)document.querySelectorAll(".arena-fx-tile").forEach(n=>n.remove());}
 const ARENA_PIECE_MS=200,arenaReducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -2253,7 +2256,7 @@ class ArenaBoardMotion{
  pointerUp(e){
   const d=this.drag;if(!d||d.id!==e.pointerId)return;
   if(this.frame){cancelAnimationFrame(this.frame);this.frame=0;}
-  const to=this.hit(e,d.rect);if(d.moved){d.cx=e.clientX;d.cy=e.clientY;this.paintDrag();}this.drag=null;this.setHover(null);
+  const releaseRect=this.rect(),to=this.hit(e,releaseRect);if(d.moved){d.rect=releaseRect;d.cx=e.clientX;d.cy=e.clientY;this.paintDrag();}this.drag=null;this.setHover(null);
   try{if(this.root.hasPointerCapture(d.id))this.root.releasePointerCapture(d.id);}catch(_){}
   if(d.moved){
    e.preventDefault();if(to&&to!==d.from&&d.legal.some(m=>m.to===to))this.controls.click(to);else if(this.controls===multiplayerMotion.controls&&v6PremoveAvailable())v6ClearPremove();
@@ -2282,7 +2285,6 @@ class ArenaBoardMotion{
  moveEffects(move,{event,checked,rookTo,captured,rapid}){
   if(arenaReducedMotion.matches)return;
   if(!arenaCircleEnabled&&!move.promotion)return;
-  if(event==='move'&&rapid)return;
   const uci=move.from+move.to+(move.promotion||'');
   this.effectLater(()=>{
    if(event==='move'){if(this.last===uci)this.burst(move.to,'green');return;}
@@ -2517,7 +2519,7 @@ function vLinkCheck(force=false){
  const valid=()=>vLinkProbe===attempt&&v81CanRecover()&&socket?.connected&&socket.id===sid&&registered;
  const send=()=>{
   if(!valid()){if(vLinkProbe===attempt)vLinkProbe=null;return}
-  attempt.tries++;const gid=gameId&&!gameEnded&&!spectating?gameId:null,revision=v75Revision;
+  attempt.tries++;const gid=gameId&&!gameEnded?gameId:null,revision=v75Revision,watching=spectating;
   // Socket.IO removes expired ACK callbacks and does not queue a probe for future reconnect.
   socket.timeout(attempt.tries===1?5000:8000).emit('arena_link_probe',{...(gid?{game_id:gid}:{}),revision},(err,reply)=>{
    if(!valid()){if(vLinkProbe===attempt)vLinkProbe=null;return}
@@ -2532,14 +2534,17 @@ function vLinkCheck(force=false){
    vLinkProbe=null;vLinkLastProbeAt=Date.now();vLinkRetryBudget=1;
    if(reply?.ok!==true)return; // e.g. rate limit: transport responded, don't reconnect.
    v80Record('resume_probe_ok');
-   if(reply.missing&&gid&&gid===gameId&&!gameEnded)socket.emit('resume_saved_match',{game_id:gid});
-   else if(reply.refresh&&gid===gameId&&revision===v75Revision&&!pendingMoveFen&&!pendingPromotion&&!gameEnded)socket.emit('join_game',{game_id:gid});
+   if(gid&&gid===gameId&&watching===spectating&&!gameEnded){
+    if(watching&&(reply.refresh||reply.missing)&&!privateInviteId)socket.emit('watch_game',{game_id:gid});
+    else if(!watching&&reply.missing)socket.emit('resume_saved_match',{game_id:gid});
+    else if(!watching&&reply.refresh&&revision===v75Revision&&!pendingMoveFen&&!pendingPromotion)socket.emit('join_game',{game_id:gid});
+   }
    if(privateInviteId&&!challengeClosed&&privateInviteAuth)queueChallengeRefresh();
   })
  };send()
 }
 function v81ClearRegister(){clearTimeout(v802RetryTimer);v802RetryTimer=null;clearTimeout(v81RegisterTimer);v81RegisterTimer=null;v81RegisterDeadline=0}
-function v81CanRecover(){return !!socket&&!document.hidden&&navigator.onLine!==false&&!telegramSessionFailed&&!v81Replaced}
+function v81CanRecover(){return !!socket&&!document.hidden&&!v802Inactive&&navigator.onLine!==false&&!telegramSessionPending&&!telegramSessionFailed&&!v81Replaced}
 function v81RecoverRegistration(sid){if(!socket?.connected||socket.id!==sid||registered||registeredSocketId!==sid)return;if(!v81CanRecover())return;v81ClearRegister();registeredSocketId=null;v80Record('registration_retry');registerConnectedSession()}
 function v81ReconnectLater(){clearTimeout(v81ReconnectTimer);v81ReconnectTimer=setTimeout(()=>{v81ReconnectTimer=null;if(v81CanRecover()&&!socket.connected&&!socket.active)socket.connect()},2000+Math.random()*1000)}
 
@@ -4064,7 +4069,12 @@ showProVariations=v6ShowLines;
 // Profile and history: use colour from authenticated history, not mutable names.
 let v6HistoryCategory='All',v6HistoryResult='All',v6ProfileEpoch=0;
 function v6Result(item){const c=item.my_color||((item.white_name===profile.username)!==(item.black_name===profile.username)?(item.white_name===profile.username?'w':'b'):null);if(item.result==='1/2-1/2')return 'Draw';if(!c)return 'Unknown';return (item.result==='1-0'&&c==='w')||(item.result==='0-1'&&c==='b')?'Win':'Loss'}
-function v6SocketRequest(event,body){return new Promise((resolve,reject)=>{if(!v91ConnectionReady()){reject(Error('Connect to Chess Arena first.'));return}let ended=false,t=setTimeout(()=>{if(!ended){ended=true;reject(Error('Server did not confirm. Try again.'))}},9000);const done=data=>{if(ended)return;ended=true;clearTimeout(t);if(data?.ok)resolve(data);else reject(Error(data?.message||'Request unavailable. Check that the backend is updated.'))};try{if(body===undefined)socket.emit(event,done);else socket.emit(event,body,done)}catch(e){clearTimeout(t);reject(e)}})}
+function v6SocketRequest(event,body){return new Promise((resolve,reject)=>{
+ if(!v91ConnectionReady()){reject(Error('Connect to Chess Arena first.'));return}
+ const active=socket,sid=active.id;
+ const done=(err,data)=>{if(err||socket!==active||active.id!==sid||!v91ConnectionReady()){reject(Error('Server did not confirm. Check the current state before retrying.'));return}if(data?.ok)resolve(data);else reject(Error(data?.message||'Request unavailable. Check that the backend is updated.'))};
+ try{const op=active.timeout(9000);if(body===undefined)op.emit(event,done);else op.emit(event,body,done)}catch(e){reject(e)}
+})}
 function v6FilterControls(){const wrap=v6Node('div','v6-profile-card');wrap.style.display='flex';wrap.style.gap='8px';wrap.style.margin='8px 0';for(const [name,options,value,callback] of [['Time control',['All','Bullet','Blitz','Rapid','Classical'],v6HistoryCategory,x=>v6HistoryCategory=x],['Result',['All','Win','Loss','Draw'],v6HistoryResult,x=>v6HistoryResult=x]]){const label=v6Node('label','',name+' '),sel=v6Node('select','v6-history-filter');for(const v of options){const opt=v6Node('option','',v);opt.value=v;sel.appendChild(opt)}sel.value=value;sel.onchange=()=>{callback(sel.value);renderHistory(historyItems)};label.appendChild(sel);label.style.flex='1';wrap.appendChild(label)}return wrap}
 const v6OriginalMyGames=showMyGames;
 showMyGames=function(){v6HistoryCategory='All';v6HistoryResult='All';v7HistoryName='';v6OriginalMyGames();const list=$('historyList');if(list&&list.before){const filters=v6FilterControls(),search=v6Node('input','v7-search');search.type='search';search.placeholder='Search opponent name';search.setAttribute('aria-label','Search opponent name');search.oninput=()=>{v7HistoryName=search.value.trim().toLowerCase();renderHistory(historyItems)};const wrap=v6Node('div','v7-history-search');wrap.appendChild(search);list.before(filters,wrap)}};
@@ -4697,21 +4707,31 @@ function v71CardShare(){try{const file=new File([v71CardBlob],'Chess_Arena_Resul
 function v71CardDownload(){if(!v71CardUrl)return;const a=document.createElement('a');a.href=v71CardUrl;a.download='Chess_Arena_Result.png';document.body.appendChild(a);a.click();a.remove();v71CardStatus('If download does not open, long-press the preview or use Telegram download.')}
 async function v71CardPrepare(){if(!v71CardBlob||!v71Capability||!confirm('Temporarily upload this result image for Telegram download? Anyone with its random link can download it for 10 minutes.'))return;const epoch=v71CardEpoch,blob=v71CardBlob;let btn=$('v71CardPrepare');btn.disabled=true;v71CardStatus('Preparing secure temporary download…');try{const r=await v6SocketRequest('v71_card_link');if(epoch!==v71CardEpoch)return;if(!/^[A-Za-z0-9_-]{32}$/.test(r.code))throw Error('Invalid download ticket');const url=SERVER_URL+'/telegram/result-card/'+r.code;const response=await fetch(url,{method:'POST',headers:{'Content-Type':'image/png'},body:blob});if(!response.ok)throw Error('Temporary upload failed');if(epoch!==v71CardEpoch)return;const native=$('v71CardDownloadNative');native.hidden=false;native.onclick=()=>{try{const tg=window.Telegram?.WebApp;if(tg?.downloadFile&&tg.isVersionAtLeast?.('8.0'))tg.downloadFile({url,file_name:'Chess_Arena_Result.png'});else if(tg?.openLink)tg.openLink(url);else window.open(url,'_blank','noopener')}catch(_){v71CardStatus('Telegram download unavailable; use local image or browser.')}};v71CardStatus('Download is ready for 10 minutes.')}catch(e){if(epoch===v71CardEpoch)v71CardStatus(e.message)}finally{if(epoch===v71CardEpoch)btn.disabled=false}}
 
-let v802ResumeTimer=null;
-window.Telegram?.WebApp?.onEvent?.('deactivated',()=>{vLinkHiddenAt||=Date.now()});
-window.Telegram?.WebApp?.onEvent?.('activated',()=>v802ScheduleResume());
-function v802ScheduleResume(e){
- if(e?.type==='offline'){vLinkNetworkChanged=true;vLinkProbe=null;if(v102Started)v102Sync();return}
- if(document.hidden){if(!vLinkHiddenAt)vLinkHiddenAt=Date.now();clearTimeout(v802ResumeTimer);v802ResumeTimer=null;vLinkProbe=null;return}
- if(resumeWaiting&&v81CanRecover()){const data=resumeWaiting;resumeWaiting=null;retrySavedMatch(data)}
- const changed=vLinkNetworkChanged||e?.type==='online'||e?.persisted||(!v91ConnectionReady())||(vLinkHiddenAt&&Date.now()-vLinkHiddenAt>=8000);
- vLinkHiddenAt=0;vLinkNetworkChanged=false;if(!v91ConnectionReady())syncDrawerConnection();
- if(!changed||v81Replaced)return;
- clearTimeout(v802ResumeTimer);v802ResumeTimer=setTimeout(()=>{v802ResumeTimer=null;v71Reconnect()},v91ConnectionReady()?750:100);
+let v802ResumeTimer=null,v802ResumeNeeded=false,v802Inactive=false;
+function v802Suspend(){
+ v802Inactive=true;v802ResumeNeeded=true;vLinkHiddenAt||=Date.now();clearTimeout(v802ResumeTimer);v802ResumeTimer=null;vLinkProbe=null;
 }
-window.addEventListener('focus',()=>{if(!v91ConnectionReady())v802ScheduleResume({type:'focus'})});window.addEventListener('offline',v802ScheduleResume);window.addEventListener('online',v802ScheduleResume);document.addEventListener('visibilitychange',v802ScheduleResume);window.addEventListener('pageshow',e=>{if(e.persisted)v802ScheduleResume(e)});
+window.Telegram?.WebApp?.onEvent?.('deactivated',v802Suspend);
+window.Telegram?.WebApp?.onEvent?.('activated',()=>{v802Inactive=false;v802ScheduleResume({type:'activated'})});
+function v802ScheduleResume(e){
+ if(e?.type==='offline'){vLinkNetworkChanged=true;v802ResumeNeeded=true;vLinkProbe=null;clearTimeout(v802ResumeTimer);v802ResumeTimer=null;if(v102Started)v102Sync();return}
+ if(document.hidden){v802Suspend();return}
+ if(e?.type==='visibilitychange'||e?.type==='focus'||e?.type==='pageshow')v802Inactive=false;
+ if(v802Inactive||navigator.onLine===false||v81Replaced)return;
+ v802ResumeNeeded ||= !!(vLinkNetworkChanged||e?.type==='online'||e?.persisted||vLinkHiddenAt||!v91ConnectionReady());
+ if(!v802ResumeNeeded||v802ResumeTimer!==null)return;
+ v802ResumeTimer=setTimeout(()=>{
+  v802ResumeTimer=null;if(document.hidden||v802Inactive||navigator.onLine===false||v81Replaced)return;
+  v802ResumeNeeded=false;vLinkHiddenAt=0;vLinkNetworkChanged=false;
+  v80Record('foreground_resume');
+  if(resumeWaiting&&v81CanRecover()){const data=resumeWaiting;resumeWaiting=null;retrySavedMatch(data)}
+  if(!telegramSessionPending)v71Reconnect();
+  if(v91ConnectionReady()){if(v102Started&&v102Visible()){v102Refresh();v102Ranks()}arena23Schedule()}
+ },v91ConnectionReady()?500:100);
+}
+window.addEventListener('focus',v802ScheduleResume);window.addEventListener('offline',v802ScheduleResume);window.addEventListener('online',v802ScheduleResume);document.addEventListener('visibilitychange',v802ScheduleResume);window.addEventListener('pageshow',e=>{if(e.persisted)v802ScheduleResume(e)});
 setInterval(()=>{
- if(document.hidden||navigator.onLine===false||v81Replaced)return;
+ if(document.hidden||v802Inactive||navigator.onLine===false||v81Replaced)return;
  if(!v91ConnectionReady()){if(!telegramSessionPending)v71Reconnect();return}
  if(Date.now()-vLinkLastProbeAt>=45000&&!pendingMoveFen&&!pendingPromotion)vLinkCheck();
 },15000);
@@ -5409,7 +5429,7 @@ function arena21Watch(id){
  let lastPly=notationMoves.length, snapshot=null,received=0;
  const valid=()=>epoch===arena21Epoch&&panelMode==='arena21-watch'&&$('panel').style.display==='block';
  function paint(){if(!valid())return;back.textContent=searching?'‹ Return to matchmaking':'‹ Return to My Match';own.textContent=gameEnded?'Your match has ended.':searching?'Matchmaking continues in background.':(game.turn()===myColor?'Your turn · ':'Your match continues · ')+$('myClock').textContent;if(notationMoves.length!==lastPly){lastPly=notationMoves.length;if(!gameEnded&&game.turn()===myColor)own.textContent='Opponent moved! '+own.textContent}if(snapshot){const d=snapshot,elapsed=d.clock_running?Math.max(0,(Date.now()-received)/1000):0;arena23Person(black,{...d,black_time:Math.max(0,d.black_time-(d.turn==='black'?elapsed:0))},'black');arena23Person(white,{...d,white_time:Math.max(0,d.white_time-(d.turn==='white'?elapsed:0))},'white');}}
- async function poll(){if(!valid())return;try{const d=await v6SocketRequest('arena21_watch_snapshot',{game_id:id});if(!valid())return;snapshot=d.game;received=Date.now();arenaGalleryBoard(board,snapshot,true);meta.textContent=snapshot.control+' · '+(snapshot.rated?'Rated':'Casual')+' · '+(snapshot.game_over?(snapshot.result==='1-0'?(snapshot.white_name||'White')+' won':snapshot.result==='0-1'?(snapshot.black_name||'Black')+' won':'Draw')+(snapshot.termination?' · '+snapshot.termination:''):snapshot.turn+' to move');moves.textContent=(snapshot.moves||[]).map(m=>typeof m==='string'?m:(m.san||m.uci||'')).join(' ');status.textContent=snapshot.game_over?'Game finished':'Watching live · read-only';if(snapshot.game_over){const item=arenaReplayFromSnapshot(snapshot);if(item)shell.append(v6Btn('Replay Game',()=>showHistoryGame(item)));}paint();}catch(e){if(valid())status.textContent='Reconnecting / '+e.message;}if(valid()&&!snapshot?.game_over)arena21Timer=setTimeout(poll,2000)}
+ async function poll(){if(!valid())return;if(document.hidden||v802Inactive||!v91ConnectionReady()){arena21Timer=setTimeout(poll,2000);return}try{const d=await v6SocketRequest('arena21_watch_snapshot',{game_id:id});if(!valid())return;snapshot=d.game;received=Date.now();arenaGalleryBoard(board,snapshot,true);meta.textContent=snapshot.control+' · '+(snapshot.rated?'Rated':'Casual')+' · '+(snapshot.game_over?(snapshot.result==='1-0'?(snapshot.white_name||'White')+' won':snapshot.result==='0-1'?(snapshot.black_name||'Black')+' won':'Draw')+(snapshot.termination?' · '+snapshot.termination:''):snapshot.turn+' to move');moves.textContent=(snapshot.moves||[]).map(m=>typeof m==='string'?m:(m.san||m.uci||'')).join(' ');status.textContent=snapshot.game_over?'Game finished':'Watching live · read-only';if(snapshot.game_over){const item=arenaReplayFromSnapshot(snapshot);if(item)shell.append(v6Btn('Replay Game',()=>showHistoryGame(item)));}paint();}catch(e){if(valid())status.textContent='Reconnecting / '+e.message;}if(valid()&&!snapshot?.game_over)arena21Timer=setTimeout(poll,2000)}
  const tick=setInterval(()=>{if(!valid()){clearInterval(tick);return}paint()},500);poll();
 }
 
@@ -5426,10 +5446,16 @@ function arenaLoungeCard(row,item,ready){
 function v102RenderPreview(data){
  if(!data&&v102Snapshot)data=v102Snapshot;
  const rows=arenaLiveRows(data),item=rows[0],ready=v91ConnectionReady(),info=$('v102LiveInfo'),board=$('v102Preview'),extra=$('arenaLoungeMore');
- v102Board(item?.fen);$('v102LiveDot').style.color=item&&ready?'#d66f62':'#b8a26a';
- const key=JSON.stringify([item&&[item.game_id,item.white,item.black,item.white_rating,item.black_rating,item.white_avatar,item.black_avatar,item.control,item.rated],ready,!!data]);
+ const completed=!item?data?.last_completed:null;
+ v102Board(item?.fen||completed?.final_fen);$('v102LiveDot').style.color=item&&ready?'#d66f62':'#b8a26a';
+ const key=JSON.stringify([item&&[item.game_id,item.white,item.black,item.white_rating,item.black_rating,item.white_avatar,item.black_avatar,item.control,item.rated],completed&&[completed.id,completed.game_id,completed.final_fen,completed.white_name,completed.black_name,completed.white_rating,completed.black_rating,completed.white_avatar,completed.black_avatar,completed.result,completed.control,completed.rated],data?.history_status,ready,!!data]);
  if(key!==arenaLoungeInfoKey){arenaLoungeInfoKey=key;info.replaceChildren();board.onclick=null;board.onkeydown=null;board.removeAttribute('tabindex');board.removeAttribute('role');
-  if(!item)info.append(v6Node('strong','','Starting position'),v6Node('p','',data?'No live public matches right now.':'Loading public games…'),v6Btn('Completed games ›',()=>{showPublicGames();setPublicTab('completed')},'v102-link'));
+  if(completed){
+   const winner=completed.result==='1-0'?(completed.white_name||'White')+' won':completed.result==='0-1'?(completed.black_name||'Black')+' won':completed.result==='1/2-1/2'?'Draw':completed.result||'Completed';
+   info.append(v6Node('small','v102-preview-label',ready&&data.history_status==='available'?'LAST COMPLETED MATCH':'LAST COMPLETED · cached'),v102Person(completed.white_name,completed.white_rating,completed.white_avatar,null,false),v6Node('strong','',winner),v6Node('p','',(completed.control||'')+' · '+(completed.rated?'Rated':'Casual')+(completed.final_fen?'':' · Final position unavailable')),v102Person(completed.black_name,completed.black_rating,completed.black_avatar,null,false));
+   const open=async()=>{if(!v91ConnectionReady()||b.disabled)return;const epoch=v102VisibleEpoch;b.disabled=true;try{const d=await v6SocketRequest('get_public_games',{tab:'completed',replay_id:completed.id});if(epoch!==v102VisibleEpoch||!v102Visible())return;if(!d.game?.pgn&&!d.game?.final_fen)throw Error('Replay unavailable');showHistoryGame({...d.game,shared:true})}catch(e){if(epoch===v102VisibleEpoch&&v102Visible())v102Notice(e.message)}finally{b.disabled=!v91ConnectionReady()}};
+   const b=v6Btn('Replay game ›',open,'v102-gold');b.disabled=!ready;info.append(b);board.onclick=open;board.tabIndex=0;board.setAttribute('role','button');board.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open()}};
+  }else if(!item)info.append(v6Node('strong','',data?.history_status==='empty'?'Starting position':'Live Arena'),v6Node('p','',!data?'Loading public games…':data.history_status==='empty'?'No completed or live public matches yet.':data.history_status==='unavailable'?'Last completed match temporarily unavailable.':'No live public matches · checking history…'),v6Btn('Completed games ›',()=>{showPublicGames();setPublicTab('completed')},'v102-link'));
   else{
    info.append(v6Node('small','v102-preview-label',ready?'LIVE · public match':'LAST SEEN · reconnecting'),v102Person(item.white,item.white_rating,item.white_avatar,0,false),v6Node('p','',(item.control||'')+' · '+(item.rated?'Rated':'Casual')),v102Person(item.black,item.black_rating,item.black_avatar,0,false));
    const open=()=>{const g=arenaLiveRows(v102Snapshot)[0];if(g&&v91ConnectionReady())v102Watch(g)};
@@ -5446,18 +5472,19 @@ function arenaLoungePosition(d){
  if(!v102Snapshot||document.hidden)return;
  const rows=arenaLiveRows(v102Snapshot),g=rows.find(x=>x.game_id===d.game_id);if(!g)return;
  if(Number.isInteger(d.revision)&&Number.isInteger(g.revision)&&d.revision<g.revision)return;
- if(d.game_over){arenaLoungeEnded.set(d.game_id,Date.now());while(arenaLoungeEnded.size>128)arenaLoungeEnded.delete(arenaLoungeEnded.keys().next().value);v102Snapshot.live=rows.filter(x=>x!==g);if(v102Snapshot.preview?.game_id===g.game_id)v102Snapshot.preview=null;if(v102Visible())v102RenderPreview(v102Snapshot);arena23Schedule();return;}
+ if(d.game_over){arenaLoungeEnded.set(d.game_id,Date.now());while(arenaLoungeEnded.size>128)arenaLoungeEnded.delete(arenaLoungeEnded.keys().next().value);v102Snapshot.live=rows.filter(x=>x!==g);if(v102Snapshot.preview?.game_id===g.game_id)v102Snapshot.preview=null;if(v102Visible()){v102RenderPreview(v102Snapshot);v102Refresh()}arena23Schedule();return;}
  Object.assign(g,d,{receivedAt:Date.now()});if(v102Visible())v102RenderPreview(v102Snapshot);
 }
 let arenaLoungeChallengeKey='';
 function v102RenderChallenges(list){const root=$('v102Challenges'),key=JSON.stringify(list||[]);if(key===arenaLoungeChallengeKey&&root.childElementCount)return;arenaLoungeChallengeKey=key;root.replaceChildren();if(!list?.length){root.append(v6Node('p','v102-empty','No open challenges. Create one in the lobby.'));return}for(const g of list.slice(0,3)){const row=v6Node('div','v102-challenge'),person=v102Person(g.username,g.rating,g.avatar,null,false);person.lastElementChild.append(v6Node('small','',(g.control||'')+' · '+(g.rated?'Rated':'Casual')));const join=v6Btn(g.mine?'Yours':'▶ Join',()=>{if(!v91ConnectionReady()||searching||v102Active()){v102Notice('Cancel Quick Play or finish your match first.');return}socket.emit('join_lobby_game',{request_id:g.request_id,side:'random'});v102Notice('Joining challenge…')},'v102-gold');join.disabled=!!g.mine;row.append(person,join);root.append(row)}}
-async function v102Refresh(){if(!v102Visible()||document.hidden||!v91ConnectionReady()||v102Busy)return;const epoch=v102VisibleEpoch;v102Busy=true;try{const data=await v6SocketRequest('v10_lounge',{});if(epoch!==v102VisibleEpoch||!v102Visible())return;const old=new Map(arenaLiveRows(v102Snapshot).map(g=>[g.game_id,g]));data.live=arenaLiveRows(data).map(g=>{const previous=old.get(g.game_id);return previous&&Number(previous.revision)>Number(g.revision)?previous:{...g,receivedAt:Date.now()}});v102Snapshot=data;v102RenderPreview(data);v102RenderChallenges(data.challenges);arena23Schedule()}catch(e){if(epoch===v102VisibleEpoch&&v102Visible()){v102RenderPreview(v102Snapshot);$('v102LiveInfo').append(v6Node('p','','Live preview temporarily unavailable.'));if(!v102Snapshot){arenaLoungeChallengeKey='';$('v102Challenges').replaceChildren(v6Node('p','v102-empty','Requests temporarily unavailable.'))}}}finally{if(epoch===v102VisibleEpoch)v102Busy=false}}
+let v102LastRequest=0;
+async function v102Refresh(){if(!v102Visible()||document.hidden||v802Inactive||!v91ConnectionReady()||v102Busy||Date.now()-v102LastRequest<5500)return;const epoch=v102VisibleEpoch;v102Busy=true;v102LastRequest=Date.now();try{const data=await v6SocketRequest('v10_lounge',{});if(epoch!==v102VisibleEpoch||!v102Visible())return;const old=new Map(arenaLiveRows(v102Snapshot).map(g=>[g.game_id,g]));data.live=arenaLiveRows(data).map(g=>{const previous=old.get(g.game_id);return previous&&Number(previous.revision)>Number(g.revision)?previous:{...g,receivedAt:Date.now()}});if(data.history_status==='unavailable'&&!data.live.length&&v102Snapshot?.last_completed)data.last_completed=v102Snapshot.last_completed;v102Snapshot=data;$('v102LiveInfo').querySelector('.arena-preview-error')?.remove();v102RenderPreview(data);v102RenderChallenges(data.challenges);arena23Schedule()}catch(e){if(epoch===v102VisibleEpoch&&v102Visible()){v102RenderPreview(v102Snapshot);if(!$('v102LiveInfo').querySelector('.arena-preview-error'))$('v102LiveInfo').append(v6Node('p','arena-preview-error','Live preview temporarily unavailable.'));if(!v102Snapshot){arenaLoungeChallengeKey='';$('v102Challenges').replaceChildren(v6Node('p','v102-empty','Requests temporarily unavailable.'))}}}finally{if(epoch===v102VisibleEpoch)v102Busy=false}}
 function v102PaintRanks(){const root=$('v102Ranks');root.replaceChildren();const rows=v102RankRows;if(!rows){root.append(v6Node('p','v102-empty','Loading rankings…'));return}if(!rows.length){root.append(v6Node('p','v102-empty','No eligible ranked players yet.'));return}for(const r of [rows[1],rows[0],rows[2]].filter(Boolean)){const card=v6Node('div','v102-rank'),a=v6Node('span','v102-avatar');rankProfile(card,r,'Overall');card.dataset.rank=String(r.rank);v102Avatar(a,r.name,r.avatar);card.append(v6Node('small','','#'+r.rank),a,v6Node('strong','',r.name),v6Node('b','',String(r.rating)));root.append(card)}if(!v91ConnectionReady())root.append(v6Node('small','','Cached rankings · reconnecting'))}
-async function v102Ranks(){if(!v102Visible()||document.hidden||!v91ConnectionReady()||Date.now()-v102RankAt<60000)return;const epoch=v102VisibleEpoch;v102RankAt=Date.now();try{const d=await v6SocketRequest('v10_leaderboard',{category:'Overall'});if(epoch!==v102VisibleEpoch||!v102Visible())return;v102RankRows=d.rows||[];v102PaintRanks()}catch(e){if(epoch===v102VisibleEpoch&&v102Visible()){v102RankAt=Date.now()-45000;v102PaintRanks()}}}
+async function v102Ranks(){if(!v102Visible()||document.hidden||v802Inactive||!v91ConnectionReady()||Date.now()-v102RankAt<60000)return;const epoch=v102VisibleEpoch;v102RankAt=Date.now();try{const d=await v6SocketRequest('v10_leaderboard',{category:'Overall'});if(epoch!==v102VisibleEpoch||!v102Visible())return;v102RankRows=d.rows||[];v102PaintRanks()}catch(e){if(epoch===v102VisibleEpoch&&v102Visible()){v102RankAt=Date.now()-45000;v102PaintRanks()}}}
 
 arenaNavInstall();
 var v102Started=true;
-setTimeout(()=>arenaPreload(v9Piece),200);setTimeout(()=>{if(!document.hidden&&!gameId&&!botGameVisible())for(const set of new Set(Object.values(v9Defaults)))arenaPreload(set)},3000);
+setTimeout(()=>arenaPreload(v9Piece),200);
 if(privateInviteId){try{const link=document.createElement('link');link.rel='preconnect';link.href=new URL(SERVER_URL).origin;document.head.appendChild(link);const warm=new Chess().board();for(const row of warm)for(const piece of row)if(piece){const img=pieceImage(piece);img.loading='eager';}}catch(_){}}
 initializeChessArena();
 v102Sync();

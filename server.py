@@ -2012,8 +2012,12 @@ def arena_link_probe(data):
     with STATE_LOCK:
         g = GAMES.get(gid)
         token = SID_TOKENS.get(request.sid)
-        if not token or not g or token not in (g['white_token'], g['black_token']):
+        if not token or not g:
             return {'ok': True, 'missing': True}
+        if token not in (g['white_token'], g['black_token']):
+            with V71_VIEW_LOCK:
+                if V71_VIEWERS.get(request.sid) != gid:
+                    return {'ok': True, 'missing': True}
         return {'ok': True, 'refresh': bool(g.get('result')) or
                 data.get('revision') != g.get('revision', len(g['board'].move_stack))}
 
@@ -2715,7 +2719,7 @@ def get_public_games(data=None):
         if type(rid) is not int or rid <= 0:
             return {'ok': False, 'message': 'Invalid game.'}
         with db_connect() as conn:
-            row = conn.execute('''SELECT h.id, h.game_id, h.white_name, h.black_name, h.result, h.control, h.created, h.white_rating, h.black_rating, h.rated, h.pgn, COALESCE(wp.avatar,'') AS white_avatar, COALESCE(bp.avatar,'') AS black_avatar FROM history h LEFT JOIN players wp ON wp.token=h.white_token LEFT JOIN players bp ON bp.token=h.black_token WHERE h.id=?''', (rid,)).fetchone()
+            row = conn.execute('''SELECT h.id, h.game_id, h.white_name, h.black_name, h.result, h.control, h.created, h.white_rating, h.black_rating, h.rated, h.pgn, h.final_fen, COALESCE(wp.avatar,'') AS white_avatar, COALESCE(bp.avatar,'') AS black_avatar FROM history h LEFT JOIN players wp ON wp.token=h.white_token LEFT JOIN players bp ON bp.token=h.black_token WHERE h.id=?''', (rid,)).fetchone()
         return {'ok': True, 'game': dict(row)} if row else {'ok': False, 'message': 'Game not found.'}
     live = []
     if tab != 'completed':
@@ -2737,6 +2741,34 @@ def get_public_games(data=None):
         return {'ok': True, 'completed': completed}
     emit('public_games_data', {'live': live, 'completed': completed})
     return {'ok': True, 'live': live, 'completed': completed}
+
+
+def arena_last_completed():
+    """Fetch only the newest saved public match. No player tokens or full PGN in response."""
+    with db_connect() as conn:
+        row = conn.execute("""SELECT h.id,h.game_id,h.white_name,h.black_name,h.result,h.control,
+            h.created,h.final_fen,h.white_rating,h.black_rating,h.rated,
+            CASE WHEN COALESCE(h.final_fen,'')='' THEN h.pgn ELSE '' END AS legacy_pgn,
+            COALESCE(wp.avatar,'') AS white_avatar,COALESCE(bp.avatar,'') AS black_avatar
+            FROM history h LEFT JOIN players wp ON wp.token=h.white_token
+            LEFT JOIN players bp ON bp.token=h.black_token ORDER BY h.id DESC LIMIT 1""").fetchone()
+    if row is None:
+        return None
+    item = dict(row)
+    legacy = item.pop('legacy_pgn', '')
+    try:
+        if item.get('final_fen'):
+            item['final_fen'] = chess.Board(item['final_fen']).fen()
+        elif legacy:
+            import io
+            game = chess.pgn.read_game(io.StringIO(legacy))
+            if game and not game.errors:
+                item['final_fen'] = game.end().board().fen()
+    except (ValueError, TypeError):
+        item['final_fen'] = ''
+    for side in ('white', 'black'):
+        item[side+'_avatar'] = safe_avatar(item[side+'_avatar'])
+    return item
 
 
 @secure_event('v10_lounge')
@@ -2774,7 +2806,17 @@ def v10_lounge(data):
             challenges.append({'request_id': rid, 'username': p['username'], 'rating': p['rating'],
                                'avatar': safe_avatar(p.get('avatar', '')), 'control': item['control'],
                                'rated': item['rated'], 'mine': item['owner'] == token})
-    return {'ok': True, 'preview': live[0] if live else None, 'live': live, 'challenges': challenges}
+    # Never hold the gameplay lock while querying PostgreSQL. Live games take priority.
+    last_completed, history_status = None, 'not_requested'
+    if not live:
+        try:
+            last_completed = arena_last_completed()
+            history_status = 'available' if last_completed else 'empty'
+        except Exception:
+            app.logger.warning('Lounge history preview unavailable')
+            history_status = 'unavailable'
+    return {'ok': True, 'preview': live[0] if live else None, 'live': live,
+            'challenges': challenges, 'last_completed': last_completed, 'history_status': history_status}
 
 
 @secure_event('arena21_watch_snapshot')
