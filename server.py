@@ -1722,7 +1722,7 @@ def expire_in_background(game_id, game):
 def expire_clock(game_id, game):
     game = staged_game(game)
     white, black = clock_values(game)
-    game['white_time'], game['black_time'] = white, black
+    game['white_time'], game['black_time'] = (0.0, black) if game['board'].turn == chess.WHITE else (white, 0.0)
     winner = not game['board'].turn
     game['termination'] = 'Time expired'
     result = '1/2-1/2' if game['board'].has_insufficient_material(winner) else ('1-0' if winner else '0-1')
@@ -1896,9 +1896,18 @@ def public_pgn_download(game_id):
         return jsonify({'error': 'Invalid game ID'}), 400
     with db_connect() as conn:
         row = conn.execute('SELECT pgn FROM history WHERE game_id=? ORDER BY id DESC LIMIT 1', (game_id,)).fetchone()
-    if not row or not row['pgn']:
+    pgn = row['pgn'] if row else None
+    if not pgn:
+        # The finish notification precedes the durable history transaction. The
+        # committed terminal game is already public; permit export during that
+        # short window without allowing the public route to expose live games.
+        with STATE_LOCK:
+            game = GAMES.get(game_id)
+            if game and game.get('result') in ('1-0', '0-1', '1/2-1/2'):
+                pgn = make_pgn(game)
+    if not pgn:
         return jsonify({'error': 'PGN unavailable'}), 404
-    return Response(row['pgn'], content_type='application/x-chess-pgn; charset=utf-8', headers={'Content-Disposition': f'attachment; filename="Chess_Arena_{game_id}.pgn"', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
+    return Response(pgn, content_type='application/x-chess-pgn; charset=utf-8', headers={'Content-Disposition': f'attachment; filename="Chess_Arena_{game_id}.pgn"', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
 
 
 @app.get('/health')
@@ -1958,6 +1967,7 @@ def public_games_list():
             last_san = previous.san(last)
         items.append({
             'fen': board.fen(), 'white_time': wt, 'black_time': bt, 'last_san': last_san,
+            'revision': game.get('revision', len(board.move_stack)), 'clock_running': game.get('started') is not None,
             'game_id': game_id, 'white': white['username'], 'black': black['username'],
             'white_rating': white['rating'], 'black_rating': black['rating'],
             'white_avatar': white.get('avatar', ''), 'black_avatar': black.get('avatar', ''),
@@ -2637,9 +2647,9 @@ def get_history():
     if not token:
         return
     with db_connect() as conn:
-        rows = conn.execute('''SELECT id,game_id,white_name,black_name,result,pgn,control,created,final_fen,white_rating,black_rating,rated,white_token,black_token
-                               FROM history WHERE white_token=? OR black_token=?
-                               ORDER BY id DESC LIMIT 50''', (token, token)).fetchall()
+        rows = conn.execute('''SELECT h.id,h.game_id,h.white_name,h.black_name,h.result,h.pgn,h.control,h.created,h.final_fen,h.white_rating,h.black_rating,h.rated,h.white_token,h.black_token,COALESCE(wp.avatar,'') AS white_avatar,COALESCE(bp.avatar,'') AS black_avatar
+                               FROM history h LEFT JOIN players wp ON wp.token=h.white_token LEFT JOIN players bp ON bp.token=h.black_token
+                               WHERE h.white_token=? OR h.black_token=? ORDER BY h.id DESC LIMIT 50''', (token, token)).fetchall()
     result=[]
     for row in rows:
         item=dict(row);w=item.pop('white_token');b=item.pop('black_token')
@@ -2661,7 +2671,7 @@ def arena23_gallery_push(game_id, game, payload):
         previous = board.copy(stack=1)
         san = previous.san(previous.pop())
     socketio.emit('arena23_position', {**{k: payload.get(k) for k in
-        ('game_id','fen','white_time','black_time','turn','game_over','revision')},
+        ('game_id','fen','white_time','black_time','turn','game_over','revision','clock_running')},
         'last_san': san}, to=room)
 
 
@@ -2733,29 +2743,28 @@ def get_public_games(data=None):
 def v10_lounge(data):
     """Read-only compact public snapshot. Never joins a game or spectator room."""
     token = SID_TOKENS.get(request.sid)
-    preview = None
+    live = []
     challenges = []
     with STATE_LOCK:
-        # All online matches are public, including invitation matches.
-        candidates = ((gid, g) for gid, g in GAMES.items()
-                      if is_public_live_game(g))
-        chosen = None
-        for gid, g in candidates:
-            if chosen is None or gid == V77_FEATURED:
-                chosen = (gid, g)
-            if gid == V77_FEATURED:
-                break
-        if chosen:
-            gid, g = chosen
+        # Featured first, then a bounded set of other active public games.
+        candidates = []
+        for gid, g in GAMES.items():
+            if is_public_live_game(g):
+                if gid == V77_FEATURED:
+                    candidates.insert(0, (gid, g))
+                elif len(candidates) < 4:
+                    candidates.append((gid, g))
+        for gid, g in candidates[:4]:
             white, black = get_player(g['white_token']), get_player(g['black_token'])
             wt, bt = clock_values(g)
-            preview = {'live': True, 'game_id': gid, 'fen': g['board'].fen(),
-                       'white': white['username'], 'black': black['username'],
-                       'white_rating': white['rating'], 'black_rating': black['rating'],
-                       'white_avatar': safe_avatar(white.get('avatar', '')), 'black_avatar': safe_avatar(black.get('avatar', '')),
-                       'white_time': wt, 'black_time': bt,
-                       'turn': 'White' if g['board'].turn else 'Black',
-                       'control': g['control'], 'rated': bool(g.get('rated', True))}
+            live.append({'live': True, 'game_id': gid, 'fen': g['board'].fen(),
+                         'white': white['username'], 'black': black['username'],
+                         'white_rating': white['rating'], 'black_rating': black['rating'],
+                         'white_avatar': safe_avatar(white.get('avatar', '')), 'black_avatar': safe_avatar(black.get('avatar', '')),
+                         'white_time': wt, 'black_time': bt, 'clock_running': g.get('started') is not None,
+                         'revision': g.get('revision', len(g['board'].move_stack)),
+                         'turn': 'White' if g['board'].turn else 'Black',
+                         'control': g['control'], 'rated': bool(g.get('rated', True))})
         for rid, item in LOBBY.items():
             if len(challenges) >= 3:
                 break
@@ -2765,13 +2774,7 @@ def v10_lounge(data):
             challenges.append({'request_id': rid, 'username': p['username'], 'rating': p['rating'],
                                'avatar': safe_avatar(p.get('avatar', '')), 'control': item['control'],
                                'rated': item['rated'], 'mine': item['owner'] == token})
-    if preview is None:
-        with db_connect() as conn:
-            row = conn.execute('''SELECT h.id, h.game_id, h.white_name, h.black_name, h.result, h.control, h.created, h.white_rating, h.black_rating, h.rated, h.pgn, COALESCE(wp.avatar,'') AS white_avatar, COALESCE(bp.avatar,'') AS black_avatar FROM history h LEFT JOIN players wp ON wp.token=h.white_token LEFT JOIN players bp ON bp.token=h.black_token ORDER BY h.id DESC LIMIT 1''').fetchone()
-        if row:
-            preview = dict(row)
-            preview.update(live=False, white=preview.pop('white_name'), black=preview.pop('black_name'))
-    return {'ok': True, 'preview': preview, 'challenges': challenges}
+    return {'ok': True, 'preview': live[0] if live else None, 'live': live, 'challenges': challenges}
 
 
 @secure_event('arena21_watch_snapshot')
@@ -2785,7 +2788,7 @@ def arena21_watch_snapshot(data):
         if not game:
             return {'ok': False, 'message': 'Game no longer available.'}
         payload = game_payload(gid, game)
-        keys = ('game_id','fen','turn','game_over','result','white_time','black_time','clock_running','white_name','black_name','white_rating','black_rating','control','rated','moves')
+        keys = ('game_id','fen','turn','game_over','result','white_time','black_time','clock_running','white_name','black_name','white_rating','black_rating','control','rated','moves','termination','white_avatar','black_avatar','revision','created_at')
         return {'ok': True, 'game': {k: payload[k] for k in keys}}
 
 
