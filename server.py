@@ -1,3 +1,4 @@
+import staff_permissions as sp
 import math
 import copy
 import os
@@ -624,6 +625,7 @@ def v6_cleanup_challenges():
 
 # ---- Arena staff governance (persistent, server-authorized) ----
 def staff_schema(conn):
+    sp.schema(conn)
     for sql in (
         """CREATE TABLE IF NOT EXISTS arena_staff_roles(player_token TEXT PRIMARY KEY, role TEXT NOT NULL, updated DOUBLE PRECISION NOT NULL)""",
         """CREATE TABLE IF NOT EXISTS arena_staff_actions(id TEXT PRIMARY KEY, actor TEXT NOT NULL, actor_role TEXT NOT NULL, target TEXT, kind TEXT NOT NULL, reason TEXT NOT NULL, created DOUBLE PRECISION NOT NULL, expires DOUBLE PRECISION NOT NULL DEFAULT 0, reversed DOUBLE PRECISION NOT NULL DEFAULT 0, reversed_by TEXT)""",
@@ -642,6 +644,11 @@ def staff_role(token, conn=None):
 
 def staff_allowed(token, conn=None):
     return staff_role(token,conn) in ('founder','admin','moderator')
+
+def staff_has(token, permission, conn=None):
+    if conn is None:
+        with db_connect() as db:return staff_has(token,permission,db)
+    return permission in sp.effective(conn,token,staff_role(token,conn))
 
 def staff_restricted(tokens, kind='match_ban', conn=None):
     tokens=tuple(dict.fromkeys(t for t in tokens if t))
@@ -670,8 +677,21 @@ def staff_public_action(row,role):
 def arena_staff(data):
     token=SID_TOKENS.get(request.sid)
     action=data.get('action')
-    mutation=action in ('role','discipline','reverse','announce')
+    if not isinstance(action,str):return {'ok':False,'message':'Invalid action.'}
+    mutation=action in ('role','permissions_set','discipline','reverse','announce','ai_respond')
     notify_target=None; broadcast=False
+    if action=='permissions_set':
+        with STATE_LOCK:
+            with db_connect() as conn:
+                if staff_role(token,conn)!='founder':return {'ok':False,'message':'Founder access required.'}
+                target=v77_code_token(conn,data.get('code'))
+                target_role=staff_role(target,conn)
+                if not target or target_role not in ('admin','moderator') or not sp.replace(conn,target,target_role,data.get('rights')):
+                    return {'ok':False,'message':'Invalid staff or permissions.'}
+                staff_log(conn,token,'founder',target,'permissions_change','Individual permissions updated: '+', '.join(sorted(set(data['rights']))))
+            sid=SESSIONS.get(target)
+        if sid:socketio.emit('arena_staff_changed',{},to=sid)
+        return {'ok':True}
     live_stats={}
     if action=='overview':
         with STATE_LOCK:
@@ -681,12 +701,15 @@ def arena_staff(data):
     with (STATE_LOCK if mutation else nullcontext()):
         with db_connect() as conn:
             role=staff_role(token,conn)
+            rights=sp.effective(conn,token,role)
+            required={'ai_appeals':'appeals','ai_respond':'appeals','ai_cases':'intelligence','logs':'logs','player_actions':'players','reverse':'reverse','announce':'announce','restrictions':'restrict'}
+            if action in required and required[action] not in rights:return {'ok':False,'message':'Permission denied.'}
             if action in ('session','notices'):
                 rows=conn.execute("""SELECT a.id,a.kind,a.reason,a.created,a.expires,s.action_id AS seen FROM arena_staff_actions a
                     LEFT JOIN arena_staff_seen s ON s.action_id=a.id AND s.player_token=?
                     WHERE a.reversed=0 AND ((a.target=? AND a.kind IN ('warning','chat_mute','match_ban')) OR (a.kind='announcement' AND a.expires>?))
                     ORDER BY a.created DESC LIMIT 30""",(token,token,time.time())).fetchall()
-                return {'ok':True,'role':role,'notices':[dict(r)|{'seen':bool(r['seen'])} for r in rows]}
+                return {'ok':True,'role':role,'rights':sorted(rights),'notices':[dict(r)|{'seen':bool(r['seen'])} for r in rows]}
             if action=='seen':
                 aid=data.get('id')
                 if not isinstance(aid,str) or len(aid)!=16:return {'ok':False,'message':'Invalid notice.'}
@@ -704,14 +727,14 @@ def arena_staff(data):
             if action=='ai_own_appeals':
                 return {'ok':True,'appeals':[dict(r) for r in conn.execute('SELECT action_id,message,created,response,resolved FROM arena_ai_appeal WHERE player=? ORDER BY created DESC LIMIT 30',(token,)).fetchall()]}
             if action=='ai_permissions':
-                return {'ok':True,'role':role,'permissions':ai.permissions(role)}
+                return {'ok':True,'role':role,'permissions':ai.permissions(role),'rights':sorted(rights)}
             if action=='ai_appeals':
                 if role=='player':return {'ok':False,'message':'Staff access required.'}
                 rows=conn.execute('SELECT a.action_id,a.message,a.created,a.response,a.resolved,p.username,s.reason,s.expires FROM arena_ai_appeal a JOIN arena_staff_actions s ON s.id=a.action_id JOIN players p ON p.token=a.player ORDER BY a.created DESC LIMIT 100').fetchall()
                 return {'ok':True,'appeals':[dict(r) for r in rows]}
             if action=='ai_respond':
                 aid=data.get('id'); msg=data.get('message'); resolve=data.get('resolve',False)
-                if role=='player' or (resolve and role not in ('founder','admin')):return {'ok':False,'message':'Permission denied.'}
+                if role=='player' or (resolve and 'resolve_appeals' not in rights):return {'ok':False,'message':'Permission denied.'}
                 if not isinstance(aid,str) or not isinstance(msg,str) or not 3<=len(msg.strip())<=1000 or type(resolve) is not bool:return {'ok':False,'message':'Invalid response.'}
                 row=conn.execute('SELECT player FROM arena_ai_appeal WHERE action_id=? AND resolved IS NULL',(aid,)).fetchone()
                 if not row:return {'ok':False,'message':'Appeal unavailable.'}
@@ -723,6 +746,9 @@ def arena_staff(data):
                 if role not in ('founder','admin','moderator'):return {'ok':False,'message':'Staff access required.'}
                 return {'ok':True,'cases':ai.cases(conn)}
             if role=='player':return {'ok':False,'message':'Staff access required.'}
+            if action=='restrictions':
+                rows=conn.execute("SELECT a.*,p.username AS actor_name,t.username AS target_name FROM arena_staff_actions a LEFT JOIN players p ON p.token=a.actor LEFT JOIN players t ON t.token=a.target WHERE a.kind IN ('match_ban','chat_mute') AND a.reversed=0 AND a.expires>? ORDER BY a.created DESC LIMIT 100",(time.time(),)).fetchall()
+                return {'ok':True,'actions':[staff_public_action(r,role)|{'can_reverse':'reverse' in rights and staff_can_reverse(role,r)} for r in rows]}
             if action=='overview':
                 started=time.monotonic()
                 totals=conn.execute("""SELECT (SELECT COUNT(*) FROM players) AS players,
@@ -731,7 +757,33 @@ def arena_staff(data):
                     (SELECT COUNT(*) FROM arena_staff_roles WHERE role='moderator') AS moderators,
                     (SELECT COUNT(*) FROM arena_v77_reports) AS reports,
                     (SELECT COUNT(*) FROM history WHERE result IN ('1-0','0-1','1/2-1/2')) AS completed_games""",(time.time(),)).fetchone()
-                response={'ok':True,'role':role,**dict(totals),**live_stats}
+                response={'ok':True,'role':role,'rights':sorted(rights),**dict(totals),**live_stats}
+                # Moderation metrics are drawn from recorded rows, not mock statistics.
+                if 'appeals' in rights:
+                    response['appeals']=conn.execute('SELECT COUNT(*) AS n FROM arena_ai_appeal WHERE resolved IS NULL').fetchone()['n']
+                if 'fairplay' in rights:
+                    response['pending_reports']=conn.execute("SELECT COUNT(*) AS n FROM arena_v77_reports r LEFT JOIN arena_v77_cases c ON c.game_id=r.game_id AND c.player_token=r.target WHERE c.decision IS NULL OR c.decision IN ('under_review','monitoring')").fetchone()['n']
+                    response['alerts']=conn.execute("SELECT COUNT(*) AS n FROM arena_fairplay_jobs j LEFT JOIN arena_v77_cases c ON c.game_id=j.game_id AND c.player_token=j.player_token WHERE j.status='review' AND (c.decision IS NULL OR c.decision IN ('under_review','monitoring'))").fetchone()['n']
+                    rr=conn.execute("SELECT r.game_id,r.reason,r.created,p.username,p.avatar,r.target,c.decision FROM arena_v77_reports r JOIN players p ON p.token=r.target LEFT JOIN arena_v77_cases c ON c.game_id=r.game_id AND c.player_token=r.target ORDER BY r.created DESC LIMIT 5").fetchall()
+                    codes=v77_codes(conn,[r['target'] for r in rr])
+                    response['recent_reports']=[{k:r[k] for k in ('game_id','reason','created','username','decision')}|{'avatar':safe_avatar(r['avatar']),'code':codes[r['target']]} for r in rr]
+                    response['recent_cases']=[r for r in v77_case_rows(conn)['cases'] if r['status']=='review' and r['decision'] in (None,'under_review','monitoring')][:4]
+                else:response.pop('reports',None)
+                if 'logs' in rights:
+                    from datetime import datetime, timezone
+                    start=int(time.time()//86400)*86400-6*86400
+                    entries=conn.execute('SELECT created FROM arena_staff_actions WHERE created>=?',(start,)).fetchall()
+                    counts=[0]*7
+                    for row in entries:
+                        i=int((row['created']-start)//86400)
+                        if 0<=i<7:counts[i]+=1
+                    response['activity']=[{'day':datetime.fromtimestamp(start+i*86400,timezone.utc).strftime('%a'),'count':n} for i,n in enumerate(counts)]
+                    rr=conn.execute('SELECT a.*,p.username AS actor_name,t.username AS target_name FROM arena_staff_actions a LEFT JOIN players p ON p.token=a.actor LEFT JOIN players t ON t.token=a.target ORDER BY a.created DESC LIMIT 4').fetchall()
+                    response['recent_activity']=[staff_public_action(r,role) for r in rr]
+                if 'tournaments' in rights:
+                    es=conn.execute('SELECT state_json FROM arena_tournaments ORDER BY created DESC LIMIT 100').fetchall()
+                    response['events']=[{k:e[k] for k in ('id','title','status','format','control')}|{'count':len(e['players'])} for e in (json.loads(r['state_json']) for r in es) if e['status'] in ('open','running')][:4]
+
                 if role=='founder':
                     # Existing analytics is date-bucketed from stored game and registration records.
                     # Do not fabricate online history or historical registration data.
@@ -756,18 +808,20 @@ def arena_staff(data):
                     if not target:return {'ok':False,'message':'Player not found.'}
                     q+=' WHERE a.target=?';params=(target,)
                 rows=conn.execute(q+' ORDER BY a.created DESC,a.id LIMIT 21 OFFSET ?',(*params,offset)).fetchall()
-                return {'ok':True,'actions':[staff_public_action(r,role) for r in rows[:20]],'more':len(rows)>20,**({'target_role':staff_role(target,conn),'can_appoint':target.startswith('tg:') and not v71_is_owner(target)} if action=='player_actions' else {})}
+                return {'ok':True,'actions':[staff_public_action(r,role) for r in rows[:20]],'more':len(rows)>20,**({'target_role':staff_role(target,conn),'can_appoint':target.startswith('tg:') and not v71_is_owner(target),'rights':sorted(sp.effective(conn,target,staff_role(target,conn))) if role=='founder' else []} if action=='player_actions' else {})}
             if action=='role':
                 if role!='founder':return {'ok':False,'message':'Founder access required.'}
                 target=v77_code_token(conn,data.get('code')); new=data.get('role')
                 if not target or not target.startswith('tg:') or v71_is_owner(target) or new not in ('admin','moderator','player'):return {'ok':False,'message':'Select a registered Telegram player and valid role.'}
                 if new=='player':conn.execute('DELETE FROM arena_staff_roles WHERE player_token=?',(target,))
                 else:conn.execute('INSERT INTO arena_staff_roles(player_token,role,updated) VALUES(?,?,?) ON CONFLICT(player_token) DO UPDATE SET role=excluded.role,updated=excluded.updated',(target,new,time.time()))
+                conn.execute('DELETE FROM arena_staff_denials WHERE player_token=?',(target,))
                 staff_log(conn,token,role,target,'role_change','Role set to '+new)
                 notify_target=target
             elif action=='discipline':
                 target=v77_code_token(conn,data.get('code')); kind=data.get('kind'); reason=data.get('reason'); minutes=data.get('minutes',0)
                 if not target or target==token or v71_is_owner(target) or (role!='founder' and staff_role(target,conn)!='player'):return {'ok':False,'message':'You cannot moderate this account.'}
+                if not isinstance(kind,str) or {'warning':'warning','chat_mute':'mute','match_ban':'restrict'}.get(kind) not in rights:return {'ok':False,'message':'Permission denied.'}
                 if kind not in ('warning','chat_mute','match_ban') or not isinstance(reason,str) or not 3<=len(reason.strip())<=500 or type(minutes) is not int or (kind!='warning' and not 5<=minutes<=10080):return {'ok':False,'message':'Choose an action, reason and valid duration (5 minutes–7 days).'}
                 staff_log(conn,token,role,target,kind,reason.strip(),0 if kind=='warning' else time.time()+minutes*60)
                 notify_target=target
@@ -3293,7 +3347,7 @@ def v71_owner_dashboard(data):
 
 @secure_event('v76_fairplay')
 def v76_fairplay(data):
-    if not staff_allowed(SID_TOKENS.get(request.sid)):
+    if not staff_has(SID_TOKENS.get(request.sid),'fairplay'):
         return {'ok':False,'message':'Staff access required.'}
     if not rate_allowed(('fairplay-dashboard',SID_TOKENS.get(request.sid)),15):
         return {'ok':False,'message':'Try again shortly.'}
@@ -3998,6 +4052,7 @@ def v77_case_rows(conn,target=None,offset=0):
 def v77_owner(data):
     token=SID_TOKENS.get(request.sid)
     action=data.get('action');offset=v77_page(data)
+    if not isinstance(action,str):return {'ok':False,'message':'Invalid action.'}
     if not token or not token.startswith('tg:'):return {'ok':False,'message':'Staff access required.'}
     if offset is None:return {'ok':False,'message':'Invalid page.'}
     online=[]
@@ -4006,13 +4061,15 @@ def v77_owner(data):
     with db_connect() as conn:
         role=staff_role(token,conn)
         if role=='player' or (action=='analytics' and role!='founder'):return {'ok':False,'message':'Access revoked.'}
+        permission='players' if action in ('directory','player','game') else 'fairplay'
+        if action!='analytics' and not staff_has(token,permission,conn):return {'ok':False,'message':'Permission denied.'}
         if action=='directory':
             q=data.get('q','');sort=data.get('sort','name')
             if not isinstance(q,str) or len(q)>80:return {'ok':False,'message':'Invalid search.'}
             order={'name':'LOWER(p.username),p.token','rating':'p.rating DESC,p.token','activity':'p.games DESC,p.token','recent':'CASE WHEN r.created IS NULL THEN 1 ELSE 0 END,r.created DESC,p.token','review':'p.games DESC,p.token','online':'LOWER(p.username),p.token'}.get(sort)
             if order is None:return {'ok':False,'message':'Invalid filter.'}
-            sql="""SELECT p.token,p.username,p.rating,p.games,p.avatar,r.created FROM players p
-              LEFT JOIN arena_v77_registration r ON r.player_token=p.token WHERE LOWER(p.username) LIKE ? ESCAPE '!'"""
+            sql="""SELECT p.token,p.username,p.rating,p.games,p.avatar,r.created,sr.role AS directory_role FROM players p
+              LEFT JOIN arena_staff_roles sr ON sr.player_token=p.token LEFT JOIN arena_v77_registration r ON r.player_token=p.token WHERE LOWER(p.username) LIKE ? ESCAPE '!'"""
             params=['%'+q.lower().replace('!','!!').replace('%','!%').replace('_','!_')+'%']
             if sort=='review':sql+=" AND EXISTS (SELECT 1 FROM arena_fairplay_jobs j LEFT JOIN arena_v77_cases c ON c.game_id=j.game_id AND c.player_token=j.player_token WHERE j.player_token=p.token AND j.status='review' AND (c.decision IS NULL OR c.decision IN ('monitoring','under_review')))"
             if sort=='online':
@@ -4020,7 +4077,7 @@ def v77_owner(data):
                 sql+=' AND p.token IN ('+','.join('?' for _ in online)+')';params+=online
             rows=conn.execute(sql+' ORDER BY '+order+' LIMIT 21 OFFSET ?',(*params,offset)).fetchall()
             codes=v77_codes(conn,[r['token'] for r in rows[:20]])
-            return {'ok':True,'more':len(rows)>20,'players':[{**{k:r[k] for k in ('username','rating','games','created')},'avatar':safe_avatar(r['avatar']),'code':codes[r['token']],'online':v6_online(r['token'])} for r in rows[:20]]}
+            return {'ok':True,'more':len(rows)>20,'players':[{**{k:r[k] for k in ('username','rating','games','created')},'avatar':safe_avatar(r['avatar']),'code':codes[r['token']],'online':v6_online(r['token']),'role':'founder' if v71_is_owner(r['token']) else r['directory_role'] if r['directory_role'] in ('admin','moderator') else 'player'} for r in rows[:20]]}
         if action=='analytics':return {'ok':True,**arena_v77.analytics(conn,data.get('days'))}
         if action=='cases':
             open_count=conn.execute("SELECT COUNT(*) AS n FROM arena_fairplay_jobs j LEFT JOIN arena_v77_cases c ON c.game_id=j.game_id AND c.player_token=j.player_token WHERE j.status='review' AND (c.decision IS NULL OR c.decision IN ('under_review','monitoring'))").fetchone()['n']
@@ -4272,7 +4329,7 @@ def v84_tournament(data):
     if not isinstance(eid,str) or len(eid)>40:return {'ok':False,'message':'Invalid tournament.'}
     if action=='list':
         with db_connect() as conn:
-            owner=staff_allowed(token,conn)
+            owner=staff_has(token,'tournaments',conn)
             rows=conn.execute('SELECT state_json FROM arena_tournaments ORDER BY created DESC LIMIT 100').fetchall()
         items=[]
         for row in rows:
@@ -4282,7 +4339,7 @@ def v84_tournament(data):
         return {'ok':True,'items':items,'owner':owner}
     if action=='mine':
         with db_connect() as conn:
-            owner=staff_allowed(token,conn)
+            owner=staff_has(token,'tournaments',conn)
             rows=conn.execute("SELECT state_json FROM arena_tournaments WHERE state_json LIKE ? OR state_json LIKE ? ORDER BY created DESC LIMIT 100",('%"status":"running"%','%"status": "running"%')).fetchall()
         for row in rows:
             e=json.loads(row['state_json'])
@@ -4291,7 +4348,7 @@ def v84_tournament(data):
         return {'ok':True,'event':None}
     if action=='watch':
         with db_connect() as conn:
-            owner=staff_allowed(token,conn);e=at84.load(conn,eid)
+            owner=staff_has(token,'tournaments',conn);e=at84.load(conn,eid)
         if not e or (e['private'] and not owner and not any(p['id']==token for p in e['players'])):return {'ok':False,'message':'Tournament unavailable.'}
         match=next((m for m in e['matches'] if m['id']==data.get('match_id') and m['game_id'] and not m['result']),None)
         if not match:return {'ok':False,'message':'Match unavailable.'}
@@ -4305,7 +4362,7 @@ def v84_tournament(data):
         return {'ok':True}
     if action=='detail':
         with db_connect() as conn:
-            owner=staff_allowed(token,conn);e=at84.load(conn,eid)
+            owner=staff_has(token,'tournaments',conn);e=at84.load(conn,eid)
         if not e:return {'ok':False,'message':'Tournament not found.'}
         return {'ok':True,'event':vT_view(e,token,owner)}
     new_game=None
@@ -4313,8 +4370,8 @@ def v84_tournament(data):
     with (STATE_LOCK if action=='ready' else nullcontext()):
         with db_connect() as conn:
             if not USE_POSTGRES:conn.execute('BEGIN IMMEDIATE')
-            owner=staff_allowed(token,conn)
-            if action in ('create','start','cancel') and staff_role(token,conn) not in ('founder','admin'):return {'ok':False,'message':'Staff access required.'}
+            owner=staff_has(token,'tournaments',conn)
+            if action in ('create','start','cancel') and not staff_has(token,'manage_tournaments',conn):return {'ok':False,'message':'Staff access required.'}
             if action=='create':
                 title=data.get('title','');fmt=data.get('format');control=data.get('control');cap=data.get('max_players',16);rounds=data.get('rounds',5)
                 if not isinstance(title,str) or not 1<=len(title.strip())<=64 or fmt not in at84.FORMATS or not isinstance(control,str) or not parse_control(control) or type(cap) is not int or not 2<=cap<=32 or type(rounds) is not int or not 1<=rounds<=10 or type(data.get('private',False)) is not bool:
@@ -4434,17 +4491,21 @@ def arena_review(data):
         h=conn.execute('SELECT * FROM history WHERE game_id=? ORDER BY id DESC LIMIT 1',(gid,)).fetchone()
         if not h or h['result'] not in ('1-0','0-1','1/2-1/2'): return {'ok':False,'message':'Completed game required'}
         participant=token in (h['white_token'],h['black_token'])
+        reviewer=participant or bool(token and token.startswith('tg:'))
         r=conn.execute('SELECT * FROM arena_shared_review WHERE game_id=?',(gid,)).fetchone()
         claim=conn.execute('SELECT lease FROM arena_review_claim WHERE game_id=?',(gid,)).fetchone()
         lease=None
-        if action=='start' and participant:
+        if action=='start' and reviewer:
             if r and r['progress']<100 and claim and r['owner']==token and secrets.compare_digest(claim['lease'],str(data.get('lease') or '')) and r['updated']>=now-120:
                 lease=claim['lease']
             elif not r or (r['progress']<100 and (r['updated']<now-120 or not claim)):
                 game=chess.pgn.read_game(StringIO(h['pgn'] or ''))
                 total=sum(1 for _ in game.mainline_moves()) if game and not game.errors else 0
                 if not 0<total<=600: return {'ok':False,'message':'Unsupported game length'}
-                name=(h['white_name'] if token==h['white_token'] else h['black_name']) or 'Player'
+                name=(h['white_name'] if token==h['white_token'] else h['black_name'] if token==h['black_token'] else None)
+                if not name:
+                    player=conn.execute('SELECT username FROM players WHERE token=?',(token,)).fetchone()
+                    name=(player['username'] if player else 'Spectator')+' (spectator)'
                 fresh=secrets.token_urlsafe(24)
                 if not r:
                     cur=conn.execute('INSERT INTO arena_shared_review(game_id,owner,name,total,updated) VALUES(?,?,?,?,?) ON CONFLICT(game_id) DO NOTHING',(gid,token,name,total,now))
@@ -4454,9 +4515,9 @@ def arena_review(data):
                     conn.execute('INSERT INTO arena_review_claim(game_id,lease) VALUES(?,?) ON CONFLICT(game_id) DO UPDATE SET lease=excluded.lease',(gid,fresh))
                     lease=fresh
                 r=conn.execute('SELECT * FROM arena_shared_review WHERE game_id=?',(gid,)).fetchone()
-        if not r:return {'ok':True,'exists':False,'can_start':participant}
+        if not r:return {'ok':True,'exists':False,'can_start':reviewer}
         if action in ('publish','pause'):
-            if not claim or r['owner']!=token or not participant or r['progress']==100 or r['updated']<now-120 or not secrets.compare_digest(claim['lease'],str(data.get('lease') or '')):
+            if not claim or r['owner']!=token or not reviewer or r['progress']==100 or r['updated']<now-120 or not secrets.compare_digest(claim['lease'],str(data.get('lease') or '')):
                 return {'ok':False,'message':'Review lease expired or read only'}
             if action=='pause':
                 cur=conn.execute('UPDATE arena_shared_review SET updated=?,revision=revision+1 WHERE game_id=? AND revision=? AND progress<100',(now-121,gid,r['revision']))
@@ -4484,7 +4545,7 @@ def arena_review(data):
             except (ValueError,TypeError,KeyError,IndexError,AttributeError): return {'ok':False,'message':'Invalid review data'}
             return {'ok':True}
         paused=r['progress']<100 and (r['updated']<now-120 or not claim and not lease)
-        response={'ok':True,'exists':True,'can_start':participant,'lease':lease,'name':r['name'],'total':r['total'],'progress':r['progress'],'paused':paused,'revision':r['revision']}
+        response={'ok':True,'exists':True,'can_start':reviewer,'lease':lease,'name':r['name'],'total':r['total'],'progress':r['progress'],'paused':paused,'revision':r['revision']}
         if action=='status':
             if r['progress']==100:
                 records=json.loads(r['records'])

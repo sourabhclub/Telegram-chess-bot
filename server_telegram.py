@@ -44,6 +44,10 @@ WEBHOOK_SECRET = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "").strip()
 PUBLIC_BASE_URL = os.environ.get("RENDER_EXTERNAL_URL", "").rstrip("/")
 WEBHOOK_PATH = "/telegram/webhook"
 GATEWAY = os.getenv('TELEGRAM_GATEWAY_URL','').rstrip('/')
+# Live edge cutover requires an explicit operator verification; direct Render remains default.
+if GATEWAY and os.getenv('TELEGRAM_GATEWAY_VERIFIED')!='1':
+    logger.warning('Telegram gateway configured but not verified; using direct origin webhook')
+    GATEWAY=''
 EDGE_SECRET = os.getenv('EDGE_SECRET','')
 
 bot_loop = asyncio.new_event_loop()

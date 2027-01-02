@@ -438,7 +438,7 @@ def v77_card_fields(row):
             for label in ('Brilliant','Great','Best','Excellent','Good','Inaccuracy','Mistake','Missed Win','Blunder'):
                 counts=[sum(v[1]==label for v in records[c::2]) for c in (0,1)]
                 caption += review_row(counts[0],label,counts[1])
-            caption += '</pre><i>Analysed by</i> '+name
+            caption += '</pre><i>Device-generated analysis by</i> '+name
     return caption, InlineKeyboardMarkup([
         [InlineKeyboardButton("▶ Watch Analysis" if row.get("review_revision") is not None and row.get("review_progress",0)<100 else "▶ Game Review", url=card_link(invite_id,"review"))],
         [InlineKeyboardButton("Copy PGN", url=card_link(invite_id, "pgn")),
