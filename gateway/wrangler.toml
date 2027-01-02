@@ -6,6 +6,8 @@ workers_dev = true
 [vars]
 BOT_USERNAME = "SourabhChessBot"
 ORIGIN = "https://telegram-chess-bot-7qtq.onrender.com"
+# Keep production client routing disabled until controlled verification.
+CLIENT_PROXY_ENABLED = "false"
 
 [[queues.producers]]
 binding = "SYNC"
@@ -17,3 +19,9 @@ max_batch_size = 5
 max_batch_timeout = 1
 max_retries = 12
 dead_letter_queue = "arena-inline-failed"
+
+# Custom route/status/timing events; no automatic request URL/header logs.
+[observability.logs]
+enabled = true
+invocation_logs = false
+head_sampling_rate = 1
