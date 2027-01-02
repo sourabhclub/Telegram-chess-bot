@@ -43,7 +43,7 @@ function endpoint(env,path) {
 }
 // Browser/API gateway is independent of the Telegram webhook. Its default is
 // diagnostics-only; enable explicitly for controlled client transport tests.
-const GATEWAY_VERSION='2.0.0'
+const GATEWAY_VERSION='2.0.1'
 const DEFAULT_ORIGINS=['https://sourabhclub.github.io','https://telegram-chess-bot-7qtq.onrender.com']
 const ALLOWED_HEADERS=['accept','authorization','content-type']
 const proxyEnabled=env=>env.CLIENT_PROXY_ENABLED==='true'
@@ -57,11 +57,24 @@ function allowedOrigin(request,env){
   return origins.has(origin)?origin:null
 }
 function originTarget(env,path,search=''){
-  const base=new URL(env.ORIGIN)
+  if(typeof env.ORIGIN!=='string'||!env.ORIGIN.trim())throw Error('origin_not_configured')
+  let base
+  try{base=new URL(env.ORIGIN.trim())}catch{throw Error('invalid_origin')}
   // Only the configured, fixed origin is callable. No client host/URL input.
   if(base.protocol!=='https:'||base.username||base.password||base.pathname!=='/'||base.search||base.hash)
     throw Error('invalid_origin')
   return base.origin+path+search
+}
+function originError(error){
+  const m=String(error?.message||'')
+  if(['origin_not_configured','invalid_origin','origin_loop'].includes(m))return m
+  if(error?.name==='AbortError'||error?.name==='TimeoutError')return 'origin_timeout'
+  if(/cache|RequestInitializerDict/i.test(m))return 'fetch_cache_option'
+  if(/redirect/i.test(m))return 'origin_redirect'
+  if(/dns|resolve|name resolution/i.test(m))return 'origin_dns'
+  if(/tls|ssl|certificate/i.test(m))return 'origin_tls'
+  if(error instanceof TypeError)return 'fetch_type_error'
+  return 'origin_fetch_failed'
 }
 function responseHeaders(request,env,elapsed=null){
   const headers=new Headers({'Cache-Control':'no-store, max-age=0','X-Content-Type-Options':'nosniff',
@@ -120,8 +133,9 @@ async function boundedBody(request,limit){
 async function originFetch(target,init,timeout){
   const controller=new AbortController()
   const timer=setTimeout(()=>controller.abort(),timeout)
-  try{return await fetch(target,{...init,signal:controller.signal,redirect:'error',cache:'no-store',
-    cf:{cacheEverything:false,cacheTtl:0}})}
+  // Use only the documented no-store mode, not a second (overriding)
+  // Cloudflare cache-TTL option. Never retry a failed write.
+  try{return await fetch(target,{...init,signal:controller.signal,redirect:'error',cache:'no-store'})}
   finally{clearTimeout(timer)}
 }
 function preflight(request,env,methods){
@@ -152,11 +166,12 @@ async function originHealth(request,env){
     }catch{}
     const ms=Date.now()-started,healthy=response.ok&&status==='ok'
     gatewayEvent('origin_health',response.status,ms)
-    return jsonReply(request,env,{ok:healthy,gateway:'online',origin:status,origin_http:response.status,origin_ms:ms},healthy?200:503,ms)
-  }catch{
-    const ms=Date.now()-started
+    return jsonReply(request,env,{ok:healthy,gateway:'online',version:GATEWAY_VERSION,origin:status,origin_http:response.status,origin_ms:ms},healthy?200:503,ms)
+  }catch(error){
+    const ms=Date.now()-started,reason=originError(error)
     gatewayEvent('origin_health',503,ms)
-    return jsonReply(request,env,{ok:false,gateway:'online',origin:'unavailable',origin_http:null,origin_ms:ms},503,ms)
+    console.info(JSON.stringify({event:'arena_origin_failure',reason}))
+    return jsonReply(request,env,{ok:false,gateway:'online',version:GATEWAY_VERSION,origin:'unavailable',origin_http:null,origin_ms:ms,reason},503,ms)
   }
 }
 async function browserGateway(request,env){

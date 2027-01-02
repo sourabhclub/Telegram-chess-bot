@@ -208,3 +208,24 @@ test('Render HTML cold-start page is never mistaken for successful API or socket
  const s=await req('/socket.io/?EIO=4&transport=polling')
  assert.equal(s.status,503);assert.equal(calls,2)
 })
+test('origin fetch uses a single cache policy; core fetch options stay intact',async t=>{
+ directMock(t,async(_url,init)=>{
+  assert.equal(init.cache,'no-store');assert.equal(init.cf,undefined)
+  assert.equal(init.redirect,'error');return Response.json({status:'ok'})
+ })
+ const r=await req('/health/origin',{},env);assert.equal(r.status,200);assert.equal((await r.json()).version,'2.0.1')
+})
+test('missing and malformed origin diagnosed without issuing upstream request',async t=>{
+ let calls=0;directMock(t,()=>{calls++;throw Error('unexpected')})
+ for(const [origin,reason] of [[undefined,'origin_not_configured'],['bad URL','invalid_origin'],['https://edge.invalid','origin_loop']]){
+  const r=await req('/health/origin',{}, {...env,ORIGIN:origin})
+  assert.equal(r.status,503);assert.equal((await r.json()).reason,reason)
+ }
+ assert.equal(calls,0)
+})
+test('runtime failure diagnostic is categorized, not raw error message',async t=>{
+ directMock(t,()=>{throw new TypeError("The cache field is not implemented. confidential test detail")})
+ const r=await req('/health/origin',{},env),data=await r.json()
+ assert.equal(data.reason,'fetch_cache_option')
+ assert.ok(!JSON.stringify(data).includes('confidential'))
+})
