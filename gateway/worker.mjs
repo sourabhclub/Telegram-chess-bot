@@ -43,7 +43,7 @@ function endpoint(env,path) {
 }
 // Browser/API gateway is independent of the Telegram webhook. Its default is
 // diagnostics-only; enable explicitly for controlled client transport tests.
-const GATEWAY_VERSION='2.0.1'
+const GATEWAY_VERSION='2.0.2'
 const DEFAULT_ORIGINS=['https://sourabhclub.github.io','https://telegram-chess-bot-7qtq.onrender.com']
 const ALLOWED_HEADERS=['accept','authorization','content-type']
 const proxyEnabled=env=>env.CLIENT_PROXY_ENABLED==='true'
@@ -70,7 +70,7 @@ function originError(error){
   if(['origin_not_configured','invalid_origin','origin_loop'].includes(m))return m
   if(error?.name==='AbortError'||error?.name==='TimeoutError')return 'origin_timeout'
   if(/cache|RequestInitializerDict/i.test(m))return 'fetch_cache_option'
-  if(/redirect/i.test(m))return 'origin_redirect'
+  if(/redirect/i.test(m))return 'fetch_redirect_error'
   if(/dns|resolve|name resolution/i.test(m))return 'origin_dns'
   if(/tls|ssl|certificate/i.test(m))return 'origin_tls'
   if(error instanceof TypeError)return 'fetch_type_error'
@@ -150,12 +150,40 @@ function preflight(request,env,methods){
   out.set('Vary','Origin, Access-Control-Request-Method, Access-Control-Request-Headers')
   return new Response(null,{status:204,headers:out})
 }
+// Health-only GET redirects: fixed HTTPS origin, no credentials or query.
+async function healthFetch(target){
+  const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),20000)
+  const base=new URL(target), seen=new Set([base.href])
+  let current=base, redirects=0
+  try{
+    while(true){
+      const response=await fetch(current.href,{method:'GET',headers:{Accept:'application/json','Cache-Control':'no-cache'},signal:controller.signal,redirect:'manual',cache:'no-store'})
+      if(![301,302,303,307,308].includes(response.status))return {response,redirects}
+      const location=response.headers.get('Location')
+      if(response.body)await response.body.cancel().catch(()=>{})
+      let next
+      try{if(location)next=new URL(location,current)}catch{}
+      let reason
+      if(!next)reason='redirect_missing_location'
+      else if(next.origin!==base.origin||next.username||next.password)reason='redirect_cross_origin'
+      else if(!['/health','/health/'].includes(next.pathname)||next.search||next.hash)reason='redirect_path_denied'
+      else if(seen.has(next.href)||redirects>=2)reason='redirect_loop'
+      if(reason)return {response,redirects,reason}
+      seen.add(next.href);current=next;redirects++
+    }
+  }finally{clearTimeout(timer)}
+}
 async function originHealth(request,env){
   const started=Date.now()
   try{
     const target=originTarget(env,'/health')
     if(new URL(target).origin===new URL(request.url).origin)throw Error('origin_loop')
-    const response=await originFetch(target,{method:'GET',headers:{Accept:'application/json','Cache-Control':'no-cache'}},20000)
+    const {response,redirects,reason}=await healthFetch(target)
+    if(reason){
+      const ms=Date.now()-started
+      gatewayEvent('origin_health',response.status,ms)
+      return jsonReply(request,env,{ok:false,gateway:'online',version:GATEWAY_VERSION,origin:'unavailable',origin_http:response.status,origin_ms:ms,redirects,reason},503,ms)
+    }
     let status='unknown'
     // Only a known public health state is returned; no DB details, queue data
     // or diagnostic internals from the origin body are exposed.
@@ -166,7 +194,7 @@ async function originHealth(request,env){
     }catch{}
     const ms=Date.now()-started,healthy=response.ok&&status==='ok'
     gatewayEvent('origin_health',response.status,ms)
-    return jsonReply(request,env,{ok:healthy,gateway:'online',version:GATEWAY_VERSION,origin:status,origin_http:response.status,origin_ms:ms},healthy?200:503,ms)
+    return jsonReply(request,env,{ok:healthy,gateway:'online',version:GATEWAY_VERSION,origin:status,origin_http:response.status,origin_ms:ms,redirects},healthy?200:503,ms)
   }catch(error){
     const ms=Date.now()-started,reason=originError(error)
     gatewayEvent('origin_health',503,ms)

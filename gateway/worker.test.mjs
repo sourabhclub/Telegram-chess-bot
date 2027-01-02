@@ -86,7 +86,7 @@ test('edge status is independent of Render and proxy disabled by default',async 
 })
 test('origin health preserves timing and reveals no underlying diagnostic payload',async t=>{
  directMock(t,async(url,init)=>{
-  assert.equal(url,env.ORIGIN+'/health');assert.equal(init.redirect,'error');assert.equal(init.cache,'no-store')
+  assert.equal(url,env.ORIGIN+'/health');assert.equal(init.redirect,'manual');assert.equal(init.cache,'no-store')
   return Response.json({status:'ok',database:'secret-ish details',storage:{private:true}})
  })
  const res=await req('/health/origin',{},env)
@@ -211,9 +211,9 @@ test('Render HTML cold-start page is never mistaken for successful API or socket
 test('origin fetch uses a single cache policy; core fetch options stay intact',async t=>{
  directMock(t,async(_url,init)=>{
   assert.equal(init.cache,'no-store');assert.equal(init.cf,undefined)
-  assert.equal(init.redirect,'error');return Response.json({status:'ok'})
+  assert.equal(init.redirect,'manual');return Response.json({status:'ok'})
  })
- const r=await req('/health/origin',{},env);assert.equal(r.status,200);assert.equal((await r.json()).version,'2.0.1')
+ const r=await req('/health/origin',{},env);assert.equal(r.status,200);assert.equal((await r.json()).version,'2.0.2')
 })
 test('missing and malformed origin diagnosed without issuing upstream request',async t=>{
  let calls=0;directMock(t,()=>{calls++;throw Error('unexpected')})
@@ -228,4 +228,19 @@ test('runtime failure diagnostic is categorized, not raw error message',async t=
  const r=await req('/health/origin',{},env),data=await r.json()
  assert.equal(data.reason,'fetch_cache_option')
  assert.ok(!JSON.stringify(data).includes('confidential'))
+})
+
+test('health follows same-origin health slash redirect only',async t=>{
+ let calls=0
+ directMock(t,(url,init)=>{assert.equal(init.redirect,'manual');calls++;if(calls===1)return new Response(null,{status:308,headers:{Location:'/health/'}});assert.equal(url,env.ORIGIN+'/health/');return Response.json({status:'ok'})})
+ const r=await req('/health/origin',{},env), d=await r.json();assert.equal(r.status,200);assert.equal(d.redirects,1);assert.equal(calls,2)
+})
+for(const [location,reason] of [['https://other.invalid/health','redirect_cross_origin'],['http://origin.invalid/health','redirect_cross_origin'],['/admin','redirect_path_denied'],['/health?secret=1','redirect_path_denied'],['/health','redirect_loop'],[null,'redirect_missing_location']]){
+ test('health blocks '+reason+' '+location,async t=>{
+  let calls=0;directMock(t,()=>{calls++;return new Response(null,{status:302,headers:location?{Location:location}:{}})})
+  const r=await req('/health/origin',{},env),d=await r.json();assert.equal(r.status,503);assert.equal(d.reason,reason);assert.equal(d.origin_http,302);assert.equal(calls,1)
+ })
+}
+test('fetch redirect exception is not an observed HTTP redirect',async t=>{
+ directMock(t,()=>{throw new TypeError('redirect option rejected')});const d=await (await req('/health/origin',{},env)).json();assert.equal(d.reason,'fetch_redirect_error');assert.equal(d.origin_http,null)
 })
