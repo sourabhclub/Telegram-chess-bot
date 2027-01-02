@@ -69,10 +69,10 @@ test('origin outage and unavailable queue return retryable 503',async t=>{
  assert.equal((await handle(chosen,env.EDGE_SECRET,{...env,SYNC:{send(){throw Error('queue unavailable')}}})).status,503)
 })
 
-const client={...env,CLIENT_PROXY_ENABLED:'true'}
+const client={...env,CLIENT_PROXY_ENABLED:'true',GATEWAY_PEER_KEY:'p'.repeat(32)}
 const site='https://sourabhclub.github.io'
 const edge='https://edge.invalid'
-const req=(path,init={},cfg=client)=>worker.fetch(new Request(edge+path,init),cfg)
+const req=(path,init={},cfg=client)=>worker.fetch(new Request(edge+path,{...init,headers:{'CF-Connecting-IP':'192.0.2.1',...init.headers}}),cfg)
 const directMock=(t,handler)=>t.mock.method(globalThis,'fetch',handler)
 test('edge status is independent of Render and proxy disabled by default',async t=>{
  directMock(t,()=>{throw Error('unexpected origin call')})
@@ -133,7 +133,7 @@ test('auth forwarding preserves bearer and original body without spoofed headers
   assert.equal(init.headers.get('Content-Type'),'application/json')
   for(const h of ['x-forwarded-for','x-real-ip','cf-connecting-ip','cookie','host','x-arena-signature','x-telegram-bot-api-secret-token'])assert.equal(init.headers.has(h),false,h)
   assert.equal(new TextDecoder().decode(init.body),'{"initData":"opaque"}')
-  assert.equal(init.cache,'no-store');assert.equal(init.redirect,'error')
+  assert.equal(init.cache,'no-store');assert.equal(init.redirect,'manual')
   return Response.json({error:'telegram_auth_required'},{status:401,headers:{'Cache-Control':'public, max-age=99','Access-Control-Allow-Origin':'*','Access-Control-Allow-Credentials':'true','Set-Cookie':'session=private'}})
  })
  const r=await req('/telegram/auth',{method:'POST',body:'{"initData":"opaque"}',headers:{
@@ -180,7 +180,7 @@ test('reject malformed Engine.IO transport and upgrade elsewhere',async t=>{
 })
 test('no retry on transport/POST failure and no redirects',async t=>{
  let calls=0
- directMock(t,async(_url,init)=>{calls++;assert.equal(init.redirect,'error');throw Error('origin failure')})
+ directMock(t,async(_url,init)=>{calls++;assert.equal(init.redirect,'manual');throw Error('origin failure')})
  const r=await req('/telegram/invites/create',{method:'POST',body:'{}'});assert.equal(r.status,503);assert.equal(calls,1)
 })
 test('all approved API paths and methods forwarded to fixed origin',async t=>{
@@ -213,7 +213,7 @@ test('origin fetch uses a single cache policy; core fetch options stay intact',a
   assert.equal(init.cache,'no-store');assert.equal(init.cf,undefined)
   assert.equal(init.redirect,'manual');return Response.json({status:'ok'})
  })
- const r=await req('/health/origin',{},env);assert.equal(r.status,200);assert.equal((await r.json()).version,'2.0.2')
+ const r=await req('/health/origin',{},env);assert.equal(r.status,200);assert.equal((await r.json()).version,'2.0.4')
 })
 test('missing and malformed origin diagnosed without issuing upstream request',async t=>{
  let calls=0;directMock(t,()=>{calls++;throw Error('unexpected')})
@@ -243,4 +243,21 @@ for(const [location,reason] of [['https://other.invalid/health','redirect_cross_
 }
 test('fetch redirect exception is not an observed HTTP redirect',async t=>{
  directMock(t,()=>{throw new TypeError('redirect option rejected')});const d=await (await req('/health/origin',{},env)).json();assert.equal(d.reason,'fetch_redirect_error');assert.equal(d.origin_http,null)
+})
+
+test('actual upstream redirect never follows or exposes destination',async t=>{
+ let calls=0;directMock(t,()=>{calls++;return new Response('redirect',{status:307,headers:{Location:'https://evil.invalid/'}})})
+ const r=await req('/telegram/auth',{method:'POST',body:'{}'});assert.equal(r.status,502);assert.equal(calls,1);assert.equal(r.headers.get('Location'),null);assert.equal((await r.json()).error,'upstream_redirect')
+})
+test('proxy requires separate signing key',async()=>{
+ assert.equal((await req('/telegram/auth',{method:'POST',body:'{}'},{...client,GATEWAY_PEER_KEY:''})).status,503)
+})
+test('gateway signs peer independently of caller supplied signature',async t=>{
+ directMock(t,async(url,init)=>{
+  const h=init.headers, peer=createHmac('sha256',client.GATEWAY_PEER_KEY).update('ip/192.0.2.1').digest().subarray(0,16).toString('base64url')
+  assert.equal(h.get('X-Arena-Peer'),peer)
+  assert.equal(h.get('X-Arena-Peer-Mac'),createHmac('sha256',client.GATEWAY_PEER_KEY).update(['peer-v1','POST','/telegram/auth',h.get('X-Arena-Peer-Time'),peer].join('\n')).digest('base64url'))
+  return Response.json({ok:true})
+ })
+ assert.equal((await req('/telegram/auth',{method:'POST',body:'{}',headers:{'X-Arena-Peer':'forged','X-Arena-Peer-Mac':'forged'}})).status,200)
 })

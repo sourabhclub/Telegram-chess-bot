@@ -10,10 +10,10 @@
 <meta property="og:description" content="Online chess, tournaments, puzzles, analysis and a personal coach.">
 <link rel="manifest" href="./arena.webmanifest">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://telegram.org https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' data:; connect-src 'self' https://telegram-chess-bot-7qtq.onrender.com wss://telegram-chess-bot-7qtq.onrender.com https://telegram.org; worker-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; manifest-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://telegram.org https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' data:; connect-src 'self' https://telegram-chess-bot-7qtq.onrender.com wss://telegram-chess-bot-7qtq.onrender.com https://chess-arena-gateway.sourabhother0.workers.dev wss://chess-arena-gateway.sourabhother0.workers.dev https://telegram.org; worker-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; manifest-src 'self'">
 <link rel="preconnect" href="https://telegram-chess-bot-7qtq.onrender.com" crossorigin>
 <script>/* Start waking the backend while the Mini App parses its UI. No credentials or writes. */
-(function(){try{if(!sessionStorage.getItem('arenaWarmAt')||Date.now()-Number(sessionStorage.getItem('arenaWarmAt'))>60000){sessionStorage.setItem('arenaWarmAt',String(Date.now()));fetch('https://telegram-chess-bot-7qtq.onrender.com/',{mode:'no-cors',credentials:'omit',cache:'no-store'}).catch(function(){});}}catch(e){}})();</script>
+(function(){try{if(!sessionStorage.getItem('arenaWarmAt')||Date.now()-Number(sessionStorage.getItem('arenaWarmAt'))>60000){sessionStorage.setItem('arenaWarmAt',String(Date.now()));const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),55000);fetch('https://telegram-chess-bot-7qtq.onrender.com/',{mode:'no-cors',credentials:'omit',cache:'no-store',signal:controller.signal}).catch(function(){sessionStorage.removeItem('arenaWarmAt');}).finally(()=>clearTimeout(timer));}}catch(e){}})();</script>
 <link rel="preconnect" href="https://lichess1.org" crossorigin>
 <link rel="preload" as="script" href="./vendor/telegram-web-app.js">
 <link rel="preload" as="script" href="./vendor/chess.min.js">
@@ -1929,7 +1929,26 @@ body.arena-live-cinema #gamePage #arenaBoardQuick{display:none!important}
 <script src="./vendor/socket.io.min.js" integrity="sha384-2huaZvOR9iDzHqslqwpR87isEmrfxqyWOF7hr7BY6KG0+hVKLoEXMPUJw3ynWuhO" onerror="document.getElementById('arenaBootMessage').textContent='Connection unavailable. Retry loading Chess Arena.';document.getElementById('arenaBootRetry').hidden=false"></script>
 <script>
 'use strict';
-const SERVER_URL='https://telegram-chess-bot-7qtq.onrender.com';
+const ARENA_DIRECT_URL='https://telegram-chess-bot-7qtq.onrender.com';
+const ARENA_GATEWAY_URL='https://chess-arena-gateway.sourabhother0.workers.dev';
+let SERVER_URL=ARENA_DIRECT_URL;
+// Explicit staging opt-in only. Select once before any socket or authenticated write.
+async function arenaSelectRoute(fetcher, enabled){
+ if(!enabled)return ARENA_DIRECT_URL;
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),2500);
+ try{
+  const r=await fetcher(ARENA_GATEWAY_URL+'/health',{cache:'no-store',signal:controller.signal});
+  if(!r.ok)return ARENA_DIRECT_URL;
+  const d=await r.json();
+  return d.ok===true&&d.client_proxy_enabled===true?ARENA_GATEWAY_URL:ARENA_DIRECT_URL;
+ }catch(_){return ARENA_DIRECT_URL}finally{clearTimeout(timer)}
+}
+let arenaRouteReady=null;
+function arenaPrepareRoute(){
+ if(!arenaRouteReady)arenaRouteReady=arenaSelectRoute(fetch,new URLSearchParams(location.search).get('arena_gateway')==='test').then(url=>{if(!socket)SERVER_URL=url});
+ return arenaRouteReady;
+}
+
 const $=id=>document.getElementById(id);
 // Initialize appearance before constructing or rendering any board.
 const v9Pal={classic:['#ece3c1','#365628'],emerald:['#e7d9b6','#254b3c'],grey:['#e3e3e0','#777b80'],graphite:['#e5e5e5','#52565b'],brown:['#f0d9b5','#b58863']};
@@ -3039,7 +3058,7 @@ function sendChallengeAction(action,body){
  if(!challengeSocketActions||!socket||!socket.connected||!registered){if(privateInviteAuth==='socket-only')return Promise.reject(new Error('Reconnect to continue the challenge.'));return action==='read'?privateApi(challengePath()):privateApi(challengePath()+'/'+action,'POST',body);}
  return new Promise((resolve,reject)=>{
   socket.timeout(8000).emit('challenge_action',{...body,action,invite_id:privateInviteId},(err,reply)=>{
-   if(err){const e=new Error('Server response timed out');e.name='AbortError';reject(e);return}
+   if(err){if(action==='read'&&privateInviteAuth!=='socket-only'){privateApi(challengePath()).then(resolve,reject);return}const e=new Error('Server response timed out');e.name='AbortError';reject(e);return}
    if(!reply||typeof reply.status!=='number'||!reply.data){const e=new Error('Request not accepted');e.status=429;reject(e);return}
    if(reply.status<200||reply.status>=300){const e=new Error(reply.data.error||'Request failed');e.status=reply.status;e.state=reply.data;reject(e);return}
    resolve(reply.data);
@@ -3155,6 +3174,7 @@ async function authenticateTelegram(initData,inviteId=''){
 }
 async function initializeChessArena(){
  const tg=window.Telegram&&window.Telegram.WebApp;
+ await arenaPrepareRoute();
  if(v74ChallengeAuthBusy)return;
  $('arenaBootSplash').style.display='none';
  if(privateInviteId&&!challengeClosed){if(!privateInviteState)$('privateInvitePanel').classList.add('v804-auth');$('privateInvitePanel').style.display='block';v74ShareVisibility();v74ChallengeStatus('Connecting to challenge…')}

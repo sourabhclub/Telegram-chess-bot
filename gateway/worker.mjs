@@ -43,10 +43,10 @@ function endpoint(env,path) {
 }
 // Browser/API gateway is independent of the Telegram webhook. Its default is
 // diagnostics-only; enable explicitly for controlled client transport tests.
-const GATEWAY_VERSION='2.0.2'
+const GATEWAY_VERSION='2.0.4'
 const DEFAULT_ORIGINS=['https://sourabhclub.github.io','https://telegram-chess-bot-7qtq.onrender.com']
 const ALLOWED_HEADERS=['accept','authorization','content-type']
-const proxyEnabled=env=>env.CLIENT_PROXY_ENABLED==='true'
+const proxyEnabled=env=>env.CLIENT_PROXY_ENABLED==='true' && typeof env.GATEWAY_PEER_KEY==='string' && env.GATEWAY_PEER_KEY.length>=32
 function allowedOrigin(request,env){
   const origin=request.headers.get('Origin')
   if(!origin)return null
@@ -135,7 +135,7 @@ async function originFetch(target,init,timeout){
   const timer=setTimeout(()=>controller.abort(),timeout)
   // Use only the documented no-store mode, not a second (overriding)
   // Cloudflare cache-TTL option. Never retry a failed write.
-  try{return await fetch(target,{...init,signal:controller.signal,redirect:'error',cache:'no-store'})}
+  try{return await fetch(target,{...init,signal:controller.signal,redirect:'manual',cache:'no-store'})}
   finally{clearTimeout(timer)}
 }
 function preflight(request,env,methods){
@@ -152,7 +152,7 @@ function preflight(request,env,methods){
 }
 // Health-only GET redirects: fixed HTTPS origin, no credentials or query.
 async function healthFetch(target){
-  const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),20000)
+  const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),55000)
   const base=new URL(target), seen=new Set([base.href])
   let current=base, redirects=0
   try{
@@ -255,7 +255,14 @@ async function browserGateway(request,env){
     // upgrades must remain on the same gateway/origin for the life of a socket.
     const target=originTarget(env,path,url.search)
     if(new URL(target).origin===url.origin)throw Error('origin_loop')
-    const upstream=await originFetch(target,{method,headers,...(method==='POST'?{body}:{})},route.label==='socket'?45000:30000)
+    const ip=request.headers.get('CF-Connecting-IP');
+    if(!ip || !/^[0-9a-f:.]{3,45}$/i.test(ip))return jsonReply(request,env,{error:'peer_unavailable'},503);
+    const peer=await sign(env.GATEWAY_PEER_KEY,'ip/'+ip,16);
+    const stamp=String(Math.floor(Date.now()/1000));
+    headers.set('X-Arena-Peer',peer);
+    headers.set('X-Arena-Peer-Time',stamp);
+    headers.set('X-Arena-Peer-Mac',await sign(env.GATEWAY_PEER_KEY,['peer-v1',method,path,stamp,peer].join('\n')));
+    const upstream=await originFetch(target,{method,headers,...(method==='POST'?{body}:{})},route.label==='socket'||route.label==='auth'?55000:30000)
     const ms=Date.now()-started
     gatewayEvent(route.label,upstream.status,ms)
     // Cloudflare attaches the live WebSocket to a 101 response. Never clone
@@ -264,7 +271,10 @@ async function browserGateway(request,env){
       if(upgrade&&upstream.webSocket)return upstream
       return jsonReply(request,env,{error:'invalid_upgrade'},502,ms)
     }
-    if(upstream.status>=300&&upstream.status<400)return jsonReply(request,env,{error:'upstream_redirect'},502,ms)
+    if(upstream.status>=300&&upstream.status<400){
+      if(upstream.body)await upstream.body.cancel().catch(()=>{})
+      return jsonReply(request,env,{error:'upstream_redirect'},502,ms)
+    }
     // Render can answer a cold request with an HTML loading page and HTTP 200.
     // None of the allowed Arena APIs expects HTML. Do not advertise this as
     // authentication success or try to replay a possibly committed write.

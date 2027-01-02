@@ -1,4 +1,5 @@
 import staff_permissions as sp
+from gateway_peer import verified_peer
 import math
 import copy
 import os
@@ -102,7 +103,7 @@ def rate_allowed(key, limit, window=60):
 def _peer():
     # Do not trust a caller-controlled X-Forwarded-For header. Behind a reverse
     # proxy this may be shared, hence generous aggregate limits.
-    return request.remote_addr or 'unknown'
+    return verified_peer(os.environ.get('GATEWAY_PEER_KEY'), request.method, request.path, request.headers) or request.remote_addr or 'unknown'
 
 
 @app.before_request
