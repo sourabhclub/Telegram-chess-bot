@@ -286,7 +286,7 @@ EVENT_LIMITS = {'arena_link_probe': 20, 'resume_saved_match': 12, 'register_play
                 'join_private_invite': 40, 'start_private_invite': 20, 'challenge_action': 20, 'v10_leaderboard': 12, 'v10_lounge': 12, 'v75_takeback_request': 6, 'v75_takeback_response': 12}
 
 
-def socket_payload_valid(args):
+def socket_payload_valid(args, event=None):
     if not args:
         return True
     if len(args) != 1 or not isinstance(args[0], dict) or len(args[0]) > 16:
@@ -297,12 +297,17 @@ def socket_payload_valid(args):
         if isinstance(v, str):
             if len(v) > 1024:
                 return False
+        elif event == 'arena_staff' and k == 'rights' and args[0].get('action') == 'permissions_set':
+            if not isinstance(v,list) or len(v)>32 or any(not isinstance(x,str) or x not in sp.KEYS for x in v): return False
         elif v is not None and type(v) not in (bool, int, float):
             return False
     # Identifiers used as dict keys and SQL parameters must have expected types.
     for k in ('game_id', 'resume_game_id', 'request_id', 'invite_id', 'player_token', 'move', 'control', 'side'):
+        if k == 'game_id' and event == 'arena_link_probe' and args[0].get(k) is None: continue
         if k in args[0] and (not isinstance(args[0][k], str) or len(args[0][k]) > 200):
             return False
+    if event == 'arena_staff' and 'id' in args[0]:
+        return isinstance(args[0]['id'],str) and len(args[0]['id'])==16
     if 'id' in args[0] and (type(args[0]['id']) is not int or not 0 < args[0]['id'] < 2**63):
         return False
     return True
@@ -332,8 +337,9 @@ def secure_event(event):
                 valid_arity = True
             except TypeError:
                 valid_arity = False
-            if not valid_arity or not socket_payload_valid(args):
-                emit('action_error', {'action': event, 'message': 'Invalid request.'})
+            if not valid_arity or not socket_payload_valid(args, event):
+                abuse_notice('invalid_event_'+event)
+                emit('action_error', {'action': event, 'message': 'Invalid request: '+event})
                 return {'ok': False, 'message': 'Invalid request.'}
             identity = token or sid
             if (not rate_allowed(('socket-total', identity), 360) or
@@ -626,6 +632,8 @@ def v6_cleanup_challenges():
 # ---- Arena staff governance (persistent, server-authorized) ----
 def staff_schema(conn):
     sp.schema(conn)
+    import moderation_delivery as md
+    md.schema(conn)
     for sql in (
         """CREATE TABLE IF NOT EXISTS arena_staff_roles(player_token TEXT PRIMARY KEY, role TEXT NOT NULL, updated DOUBLE PRECISION NOT NULL)""",
         """CREATE TABLE IF NOT EXISTS arena_staff_actions(id TEXT PRIMARY KEY, actor TEXT NOT NULL, actor_role TEXT NOT NULL, target TEXT, kind TEXT NOT NULL, reason TEXT NOT NULL, created DOUBLE PRECISION NOT NULL, expires DOUBLE PRECISION NOT NULL DEFAULT 0, reversed DOUBLE PRECISION NOT NULL DEFAULT 0, reversed_by TEXT)""",
@@ -665,6 +673,9 @@ def staff_match_block(tokens, action):
 def staff_log(conn, actor, role, target, kind, reason, expires=0):
     aid=secrets.token_urlsafe(12)
     conn.execute('INSERT INTO arena_staff_actions(id,actor,actor_role,target,kind,reason,created,expires) VALUES(?,?,?,?,?,?,?,?)',(aid,actor,role,target,kind,reason,time.time(),expires))
+    if kind in ('warning','chat_mute','match_ban','reversal','appeal_response'):
+        import moderation_delivery as md
+        md.enqueue(conn,aid,target,kind,reason,expires)
     return aid
 
 def staff_can_reverse(role,row):
@@ -678,7 +689,7 @@ def arena_staff(data):
     token=SID_TOKENS.get(request.sid)
     action=data.get('action')
     if not isinstance(action,str):return {'ok':False,'message':'Invalid action.'}
-    mutation=action in ('role','permissions_set','discipline','reverse','announce','ai_respond')
+    mutation=action in ('role','permissions_set','discipline','reverse','announce','ai_respond','edit_elo')
     notify_target=None; broadcast=False
     if action=='permissions_set':
         with STATE_LOCK:
@@ -707,13 +718,13 @@ def arena_staff(data):
             if action in ('session','notices'):
                 rows=conn.execute("""SELECT a.id,a.kind,a.reason,a.created,a.expires,s.action_id AS seen FROM arena_staff_actions a
                     LEFT JOIN arena_staff_seen s ON s.action_id=a.id AND s.player_token=?
-                    WHERE a.reversed=0 AND ((a.target=? AND a.kind IN ('warning','chat_mute','match_ban')) OR (a.kind='announcement' AND a.expires>?))
+                    WHERE a.reversed=0 AND ((a.target=? AND a.kind IN ('warning','chat_mute','match_ban','reversal','appeal_response')) OR (a.kind='announcement' AND a.expires>?))
                     ORDER BY a.created DESC LIMIT 30""",(token,token,time.time())).fetchall()
                 return {'ok':True,'role':role,'rights':sorted(rights),'notices':[dict(r)|{'seen':bool(r['seen'])} for r in rows]}
             if action=='seen':
                 aid=data.get('id')
                 if not isinstance(aid,str) or len(aid)!=16:return {'ok':False,'message':'Invalid notice.'}
-                row=conn.execute("SELECT id FROM arena_staff_actions WHERE id=? AND reversed=0 AND ((target=? AND kind IN ('warning','chat_mute','match_ban')) OR kind='announcement')",(aid,token)).fetchone()
+                row=conn.execute("SELECT id FROM arena_staff_actions WHERE id=? AND reversed=0 AND ((target=? AND kind IN ('warning','chat_mute','match_ban','reversal','appeal_response')) OR kind='announcement')",(aid,token)).fetchone()
                 if not row:return {'ok':False,'message':'Notice unavailable.'}
                 conn.execute('INSERT INTO arena_staff_seen(player_token,action_id) VALUES(?,?) ON CONFLICT(player_token,action_id) DO NOTHING',(token,aid))
                 return {'ok':True}
@@ -810,20 +821,38 @@ def arena_staff(data):
                 rows=conn.execute(q+' ORDER BY a.created DESC,a.id LIMIT 21 OFFSET ?',(*params,offset)).fetchall()
                 return {'ok':True,'actions':[staff_public_action(r,role) for r in rows[:20]],'more':len(rows)>20,**({'target_role':staff_role(target,conn),'can_appoint':target.startswith('tg:') and not v71_is_owner(target),'rights':sorted(sp.effective(conn,target,staff_role(target,conn))) if role=='founder' else []} if action=='player_actions' else {})}
             if action=='role':
-                if role!='founder':return {'ok':False,'message':'Founder access required.'}
+                if role!='founder' and 'staff_appointments' not in rights:return {'ok':False,'message':'Permission denied.'}
                 target=v77_code_token(conn,data.get('code')); new=data.get('role')
+                if role!='founder' and (role!='admin' or new not in ('moderator','player') or staff_role(target,conn) not in ('player','moderator') or target==token):return {'ok':False,'message':'Staff hierarchy protected.'}
                 if not target or not target.startswith('tg:') or v71_is_owner(target) or new not in ('admin','moderator','player'):return {'ok':False,'message':'Select a registered Telegram player and valid role.'}
                 if new=='player':conn.execute('DELETE FROM arena_staff_roles WHERE player_token=?',(target,))
                 else:conn.execute('INSERT INTO arena_staff_roles(player_token,role,updated) VALUES(?,?,?) ON CONFLICT(player_token) DO UPDATE SET role=excluded.role,updated=excluded.updated',(target,new,time.time()))
                 conn.execute('DELETE FROM arena_staff_denials WHERE player_token=?',(target,))
+                conn.execute('DELETE FROM arena_staff_grants WHERE player_token=?',(target,))
                 staff_log(conn,token,role,target,'role_change','Role set to '+new)
+                notify_target=target
+            elif action=='edit_elo':
+                if 'edit_elo' not in rights:return {'ok':False,'message':'Permission denied.'}
+                target=v77_code_token(conn,data.get('code')); rating=data.get('rating'); reason=data.get('reason')
+                if not target or target==token or staff_role(target,conn)!='player':return {'ok':False,'message':'Protected account.'}
+                if data.get('confirm') is not True or type(rating) is not int or not 100<=rating<=4000 or not isinstance(reason,str) or not 3<=len(reason.strip())<=500:return {'ok':False,'message':'Confirm a rating (100–4000) and reason.'}
+                if game_for_player(target)[0] or target in WAITING:return {'ok':False,'message':'Player is playing or searching. Try later.'}
+                row=conn.execute('SELECT rating FROM players WHERE token=?',(target,)).fetchone()
+                if not row:return {'ok':False,'message':'Player not found.'}
+                cur=conn.execute('UPDATE players SET rating=? WHERE token=? AND rating=?',(rating,target,row['rating']))
+                if cur.rowcount!=1:return {'ok':False,'message':'Rating changed. Retry.'}
+                staff_log(conn,token,role,target,'elo_edit',str(row['rating'])+' → '+str(rating)+' · '+reason.strip())
                 notify_target=target
             elif action=='discipline':
                 target=v77_code_token(conn,data.get('code')); kind=data.get('kind'); reason=data.get('reason'); minutes=data.get('minutes',0)
                 if not target or target==token or v71_is_owner(target) or (role!='founder' and staff_role(target,conn)!='player'):return {'ok':False,'message':'You cannot moderate this account.'}
-                if not isinstance(kind,str) or {'warning':'warning','chat_mute':'mute','match_ban':'restrict'}.get(kind) not in rights:return {'ok':False,'message':'Permission denied.'}
-                if kind not in ('warning','chat_mute','match_ban') or not isinstance(reason,str) or not 3<=len(reason.strip())<=500 or type(minutes) is not int or (kind!='warning' and not 5<=minutes<=10080):return {'ok':False,'message':'Choose an action, reason and valid duration (5 minutes–7 days).'}
-                staff_log(conn,token,role,target,kind,reason.strip(),0 if kind=='warning' else time.time()+minutes*60)
+                if not isinstance(kind,str) or {'warning':'warning','chat_mute':'mute','match_ban':'restrict','permanent_ban':'permanent_ban'}.get(kind) not in rights:return {'ok':False,'message':'Permission denied.'}
+                if kind not in ('warning','chat_mute','match_ban','permanent_ban') or not isinstance(reason,str) or not 3<=len(reason.strip())<=500 or type(minutes) is not int or (kind in ('chat_mute','match_ban') and not 5<=minutes<=10080):return {'ok':False,'message':'Choose an action, reason and valid duration (5 minutes–7 days).'}
+                if kind=='permanent_ban':
+                    kind='match_ban'
+                    staff_log(conn,token,role,target,kind,reason.strip(),253402300799)
+                else:
+                    staff_log(conn,token,role,target,kind,reason.strip(),0 if kind=='warning' else time.time()+minutes*60)
                 notify_target=target
             elif action=='reverse':
                 aid=data.get('id');reason=data.get('reason')
@@ -844,6 +873,8 @@ def arena_staff(data):
             for rid,item in list(LOBBY.items()):
                 if item['owner']==notify_target:LOBBY.pop(rid,None)
     if notify_target:
+        if action=='edit_elo':
+            with PLAYER_CACHE_LOCK:PLAYER_CACHE.pop(notify_target,None)
         sid=SESSIONS.get(notify_target)
         if sid:
             socketio.emit('arena_staff_changed',{},to=sid)
@@ -3321,8 +3352,9 @@ def v71_analysis_used():
 
 @secure_event('v71_owner_dashboard')
 def v71_owner_dashboard(data):
-    if not v71_is_owner(SID_TOKENS.get(request.sid)):
-        return {'ok':False,'message':'Founder access required.'}
+    actor=SID_TOKENS.get(request.sid)
+    if not staff_has(actor,'system_dashboard'):
+        return {'ok':False,'message':'Permission denied.'}
     offset=data.get('offset',0)
     if type(offset) is not int or not 0<=offset<=100000:
         return {'ok':False,'message':'Invalid page.'}
@@ -3342,7 +3374,7 @@ def v71_owner_dashboard(data):
             'players':users,'completed_games':completed,'database':'PostgreSQL' if USE_POSTGRES else 'SQLite',
             'status':'OK','database_query_ms':round((time.monotonic()-started)*1000),
             'growth':{'invited_accounts':int(growth['total']),'invites_7d':int(growth['recent'] or 0),'finished_7d':int(activity['n'])},
-            'analysis_users':[r['username'] for r in names[:50]],'more':len(names)>50,'offset':offset}
+            'analysis_users':[r['username'] for r in names[:50]] if v71_is_owner(actor) else [],'more':len(names)>50 if v71_is_owner(actor) else False,'offset':offset}
 
 
 @secure_event('v76_fairplay')
